@@ -1,0 +1,32 @@
+{
+  "redaction": {
+    "mode": "tokenize",
+    "redact_pii": true,
+    "extra_headers": ["X-Internal-Auth"],
+    "extra_keys": ["ssn", "tax_id"],
+    "entropy_threshold": 4.2
+  },
+  "diff": {
+    "ignore_paths": ["$..timestamp", "$..request_id", "$.meta.trace_id"],
+    "ignore_query": ["nonce", "cb"],
+    "strict_values": false,
+    "latency_ratio_threshold": 1.5,
+    "latency_min_delta_ms": 15.0,
+    "strict_latency": false,
+    "compare_headers": ["Content-Type", "X-Api-Version"]
+  },
+  "chaos": {
+    "profile": "flaky-edge",
+    "seed": 1337,
+    "routes": ["POST /v1/checkout*", "GET /v1/orders/*"]
+  },
+  "proxy": {
+    "max_body_bytes": 4194304,
+    "shadow_workers": 8,
+    "queue_size": 256
+  },
+  "verify": {
+    "concurrency": 4,
+    "timeout_ms": 10000
+  }
+}
