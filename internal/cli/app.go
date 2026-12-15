@@ -51,6 +51,20 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runReplay(ctx, rest, stdout, stderr)
 	case "shadow":
 		return runShadow(ctx, rest, stdout, stderr)
+	case "diff":
+		return runDiff(ctx, rest, stdout, stderr)
+	case "infer":
+		return runInfer(ctx, rest, stdout, stderr)
+	case "verify":
+		return runVerify(ctx, rest, stdout, stderr)
+	case "audit":
+		return runAudit(ctx, rest, stdout, stderr)
+	case "inspect":
+		return runInspect(ctx, rest, stdout, stderr)
+	case "demo":
+		return runDemo(ctx, rest, stdout, stderr)
+	case "version", "--version", "-v":
+		return runVersion(rest, stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "refract: unknown command %q\n\n", sub)
 		printRootUsage(stderr)

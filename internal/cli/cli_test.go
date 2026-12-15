@@ -3,8 +3,10 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -37,16 +39,23 @@ func TestCLIRootHelpAndValidation(t *testing.T) {
 	if code := Run(context.Background(), []string{"shadow", "--primary", "http://localhost:1"}, &out, &errBuf); code != ExitUsage {
 		t.Fatalf("expected ExitUsage for shadow without --candidate, got %d", code)
 	}
+
+	out.Reset()
+	errBuf.Reset()
+	if code := Run(context.Background(), []string{"version", "--json"}, &out, &errBuf); code != ExitOK || !strings.Contains(out.String(), `"version"`) {
+		t.Fatalf("version --json failed: code=%d out=%s", code, out.String())
+	}
 }
 
-func TestCLIRecordReplayShadowLifecycle(t *testing.T) {
+func TestCLIRecordReplayShadowInspectLifecycle(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	}))
 	defer up.Close()
 
-	tapePath := filepath.Join(t.TempDir(), "cli.tape")
+	dir := t.TempDir()
+	tapePath := filepath.Join(dir, "cli.tape")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Millisecond)
 	defer cancel()
@@ -58,19 +67,93 @@ func TestCLIRecordReplayShadowLifecycle(t *testing.T) {
 
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 120*time.Millisecond)
 	defer cancel2()
-	out.Reset()
-	errBuf.Reset()
-	code = Run(ctx2, []string{"replay", "--listen", "127.0.0.1:0", tapePath}, &out, &errBuf)
-	if code != ExitOK {
+	if code := Run(ctx2, []string{"replay", "--listen", "127.0.0.1:0", tapePath}, &out, &errBuf); code != ExitOK {
 		t.Fatalf("replay failed: code=%d stderr=%s", code, errBuf.String())
 	}
 
 	ctx3, cancel3 := context.WithTimeout(context.Background(), 120*time.Millisecond)
 	defer cancel3()
+	if code := Run(ctx3, []string{"shadow", "--primary", up.URL, "--candidate", up.URL, "--listen", "127.0.0.1:0"}, &out, &errBuf); code != ExitOK {
+		t.Fatalf("shadow failed: code=%d stderr=%s", code, errBuf.String())
+	}
+
+	ctx4, cancel4 := context.WithTimeout(context.Background(), 120*time.Millisecond)
+	defer cancel4()
+	if code := Run(ctx4, []string{"inspect", "--listen", "127.0.0.1:0", tapePath}, &out, &errBuf); code != ExitOK {
+		t.Fatalf("inspect failed: code=%d stderr=%s", code, errBuf.String())
+	}
+}
+
+func TestCLIDemoAuditInferDiffVerifyPipeline(t *testing.T) {
+	dir := t.TempDir()
+	var out, errBuf bytes.Buffer
+
+	if code := Run(context.Background(), []string{"demo", "--out", dir, "--json"}, &out, &errBuf); code != ExitOK {
+		t.Fatalf("demo failed: code=%d stderr=%s", code, errBuf.String())
+	}
+	var demoRes map[string]any
+	if err := json.Unmarshal(out.Bytes(), &demoRes); err != nil {
+		t.Fatalf("invalid demo json: %v", err)
+	}
+
+	baseTape := filepath.Join(dir, "baseline.tape")
+	candTape := filepath.Join(dir, "candidate.tape")
+
+	// Audit valid tape.
 	out.Reset()
 	errBuf.Reset()
-	code = Run(ctx3, []string{"shadow", "--primary", up.URL, "--candidate", up.URL, "--listen", "127.0.0.1:0"}, &out, &errBuf)
-	if code != ExitOK {
-		t.Fatalf("shadow failed: code=%d stderr=%s", code, errBuf.String())
+	if code := Run(context.Background(), []string{"audit", baseTape}, &out, &errBuf); code != ExitOK || !strings.Contains(out.String(), "[VALID]") {
+		t.Fatalf("audit valid tape failed: code=%d out=%s err=%s", code, out.String(), errBuf.String())
+	}
+
+	// Tamper copy and confirm audit fails with ExitFailure.
+	tampered := filepath.Join(dir, "tampered.tape")
+	raw, _ := os.ReadFile(baseTape)
+	_ = os.WriteFile(tampered, []byte(strings.Replace(string(raw), "paid", "tampered", 1)), 0o644)
+	out.Reset()
+	if code := Run(context.Background(), []string{"audit", tampered}, &out, &errBuf); code != ExitFailure {
+		t.Fatalf("expected ExitFailure for tampered tape, got %d", code)
+	}
+
+	// Infer OpenAPI YAML and JSON.
+	out.Reset()
+	if code := Run(context.Background(), []string{"infer", "--format", "yaml", baseTape}, &out, &errBuf); code != ExitOK || !strings.Contains(out.String(), "openapi: 3.1.0") {
+		t.Fatalf("infer yaml failed: code=%d out=%s", code, out.String())
+	}
+	oaOutFile := filepath.Join(dir, "spec.json")
+	out.Reset()
+	if code := Run(context.Background(), []string{"infer", "--format", "json", "--out", oaOutFile, baseTape}, &out, &errBuf); code != ExitOK {
+		t.Fatalf("infer json to file failed: code=%d err=%s", code, errBuf.String())
+	}
+
+	// Diff with breaking changes -> ExitFailure by default, ExitOK with --fail-on none.
+	out.Reset()
+	if code := Run(context.Background(), []string{"diff", "--format", "sarif", baseTape, candTape}, &out, &errBuf); code != ExitFailure || !strings.Contains(out.String(), `"version": "2.1.0"`) {
+		t.Fatalf("diff sarif expected ExitFailure, got %d out=%s", code, out.String())
+	}
+	out.Reset()
+	if code := Run(context.Background(), []string{"diff", "--format", "junit", "--fail-on", "none", baseTape, candTape}, &out, &errBuf); code != ExitOK || !strings.Contains(out.String(), "<testsuites") {
+		t.Fatalf("diff junit expected ExitOK with --fail-on none, got %d", code)
+	}
+
+	// Verify against matching target -> ExitOK.
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/v1/users/"):
+			_, _ = w.Write([]byte(`{"id":"u","email":"x@y.com","plan":"pro"}`))
+		case r.URL.Path == "/v1/orders/42":
+			_, _ = w.Write([]byte(`{"order_id":42,"status":"paid","api_key":"tok"}`))
+		case r.URL.Path == "/v1/checkout":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"checkout_id":"chk_100","total":149,"currency":"USD"}`))
+		}
+	}))
+	defer target.Close()
+
+	out.Reset()
+	errBuf.Reset()
+	if code := Run(context.Background(), []string{"verify", "--target", target.URL, "--header", "X-Test:1", baseTape}, &out, &errBuf); code != ExitOK {
+		t.Fatalf("verify matching target failed: code=%d out=%s err=%s", code, out.String(), errBuf.String())
 	}
 }
