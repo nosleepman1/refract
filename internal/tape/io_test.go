@@ -3,6 +3,7 @@ package tape
 import (
 	"net/http"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -130,5 +131,56 @@ func TestComputeLatencyStats(t *testing.T) {
 	}
 	if stats.P95Ms <= 80 || stats.P95Ms > 100 {
 		t.Fatalf("unexpected P95: %v", stats.P95Ms)
+	}
+}
+
+func TestWriteFileReadErrorsAndWriterClose(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rechain.tape")
+	tp := &Tape{
+		Header:    Header{Generator: "test", RedactionMode: "off"},
+		Exchanges: []Exchange{sampleExchange(0), sampleExchange(0)},
+	}
+	if err := WriteFile(path, tp); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	res, err := VerifyFile(path)
+	if err != nil || !res.Valid || res.TotalExchanges != 2 {
+		t.Fatalf("VerifyFile after WriteFile failed: res=%+v err=%v", res, err)
+	}
+
+	if Verify(nil).Valid {
+		t.Error("Verify(nil) should be invalid")
+	}
+	if err := WriteFile(path, nil); err == nil {
+		t.Error("WriteFile(nil) should error")
+	}
+	if _, err := NewWriter(nil, Header{}); err == nil {
+		t.Error("NewWriter(nil) should error")
+	}
+
+	wr, err := CreateFile(filepath.Join(t.TempDir(), "close.tape"), Header{})
+	if err != nil {
+		t.Fatalf("CreateFile: %v", err)
+	}
+	if err := wr.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if err := wr.Close(); err != nil {
+		t.Fatalf("idempotent Close failed: %v", err)
+	}
+	if _, err := wr.Append(sampleExchange(0)); err == nil {
+		t.Error("expected error appending to closed Writer")
+	}
+
+	for _, bad := range []string{
+		"",
+		"{bad-json",
+		`{"kind":"header"}`,
+		`{"kind":"exchange"}`,
+		`{"kind":"unknown"}`,
+	} {
+		if _, err := Read(strings.NewReader(bad)); err == nil {
+			t.Errorf("Read(%q) expected error", bad)
+		}
 	}
 }

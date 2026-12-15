@@ -110,3 +110,65 @@ func TestRecorderCapturesRedactsAndChainsTraffic(t *testing.T) {
 		t.Fatalf("unexpected recorder stats: %+v", rec.Stats())
 	}
 }
+
+func TestRecorderTruncationErrorsAndBadGateway(t *testing.T) {
+	if _, err := NewRecorder(Config{}); err == nil {
+		t.Fatal("expected error for nil upstream")
+	}
+	u, _ := url.Parse("http://127.0.0.1:1")
+	if _, err := NewRecorder(Config{Upstream: u}); err == nil {
+		t.Fatal("expected error for nil writer")
+	}
+
+	largePayload := strings.Repeat("A", 500)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, largePayload)
+	}))
+	defer upstream.Close()
+
+	upURL, _ := url.Parse(upstream.URL)
+	tapePath := filepath.Join(t.TempDir(), "trunc.tape")
+	wr, err := tape.CreateFile(tapePath, tape.Header{Generator: "test", RedactionMode: "off"})
+	if err != nil {
+		t.Fatalf("CreateFile: %v", err)
+	}
+	rec, err := NewRecorder(Config{Upstream: upURL, Writer: wr, MaxBodyBytes: 64})
+	if err != nil {
+		t.Fatalf("NewRecorder: %v", err)
+	}
+	pSrv := httptest.NewServer(rec)
+	defer pSrv.Close()
+
+	resp, err := http.Post(pSrv.URL+"/big", "text/plain", strings.NewReader(largePayload))
+	if err != nil {
+		t.Fatalf("POST big: %v", err)
+	}
+	_ = resp.Body.Close()
+	_ = wr.Close()
+
+	tp, err := tape.ReadFile(tapePath)
+	if err != nil || len(tp.Exchanges) != 1 || !tp.Exchanges[0].Meta.Truncated {
+		t.Fatalf("expected Truncated=true exchange, got %+v err=%v", tp, err)
+	}
+
+	// Bad gateway when upstream is unreachable.
+	closedSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	closedURL, _ := url.Parse(closedSrv.URL)
+	closedSrv.Close()
+
+	wr2, _ := tape.CreateFile(filepath.Join(t.TempDir(), "bg.tape"), tape.Header{Generator: "test", RedactionMode: "off"})
+	rec2, _ := NewRecorder(Config{Upstream: closedURL, Writer: wr2})
+	bgSrv := httptest.NewServer(rec2)
+	defer bgSrv.Close()
+	bgResp, err := http.Get(bgSrv.URL + "/down")
+	if err != nil {
+		t.Fatalf("GET down: %v", err)
+	}
+	_ = bgResp.Body.Close()
+	_ = wr2.Close()
+	if bgResp.StatusCode != http.StatusBadGateway || rec2.Stats().Errors == 0 {
+		t.Fatalf("expected 502 and error count > 0, got status=%d stats=%+v", bgResp.StatusCode, rec2.Stats())
+	}
+}

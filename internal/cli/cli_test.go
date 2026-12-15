@@ -156,4 +156,47 @@ func TestCLIDemoAuditInferDiffVerifyPipeline(t *testing.T) {
 	if code := Run(context.Background(), []string{"verify", "--target", target.URL, "--header", "X-Test:1", baseTape}, &out, &errBuf); code != ExitOK {
 		t.Fatalf("verify matching target failed: code=%d out=%s err=%s", code, out.String(), errBuf.String())
 	}
+
+	// Cover text outputs & usage/error paths across subcommands.
+	out.Reset()
+	if code := Run(context.Background(), []string{"demo", "--out", filepath.Join(dir, "demo-text")}, &out, &errBuf); code != ExitOK || !strings.Contains(out.String(), "End-to-End Traffic Time-Travel Showcase") {
+		t.Fatalf("demo text failed: code=%d out=%s", code, out.String())
+	}
+	out.Reset()
+	if code := Run(context.Background(), []string{"version"}, &out, &errBuf); code != ExitOK || !strings.Contains(out.String(), "refract") {
+		t.Fatalf("version text failed: code=%d out=%s", code, out.String())
+	}
+	out.Reset()
+	if code := Run(context.Background(), []string{"audit", "--json", baseTape}, &out, &errBuf); code != ExitOK || !strings.Contains(out.String(), `"valid": true`) {
+		t.Fatalf("audit --json failed: code=%d out=%s", code, out.String())
+	}
+	if code := Run(context.Background(), []string{"audit", filepath.Join(dir, "missing.tape")}, &out, &errBuf); code != ExitFailure {
+		t.Fatalf("expected ExitFailure for missing audit tape, got %d", code)
+	}
+	if code := Run(context.Background(), []string{"diff", "--fail-on", "warning", baseTape, candTape}, &out, &errBuf); code != ExitFailure {
+		t.Fatalf("expected ExitFailure for --fail-on warning, got %d", code)
+	}
+	for _, badArgs := range [][]string{
+		{"help"},
+		{"diff", baseTape},
+		{"infer"},
+		{"infer", "--format", "xml", baseTape},
+		{"verify", baseTape},
+		{"verify", "--target", "://bad", baseTape},
+		{"verify", "--target", target.URL, "--header", "badheader", baseTape},
+		{"inspect"},
+		{"replay"},
+		{"replay", "--chaos-profile", "bogus", baseTape},
+		{"audit"},
+	} {
+		out.Reset()
+		errBuf.Reset()
+		c := Run(context.Background(), badArgs, &out, &errBuf)
+		if badArgs[0] == "help" && c != ExitOK {
+			t.Fatalf("help failed: %d", c)
+		}
+		if badArgs[0] != "help" && c != ExitUsage {
+			t.Fatalf("args %v expected ExitUsage, got %d (stderr=%s)", badArgs, c, errBuf.String())
+		}
+	}
 }

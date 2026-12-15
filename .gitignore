@@ -1,8 +1,8 @@
 # Binaries
-refract
-refract.exe
-bin/
-dist/
+/refract
+/refract.exe
+/bin/
+/dist/
 
 # Coverage and profiling
 coverage.out
