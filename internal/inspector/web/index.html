@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>refract — Traffic Time-Travel Inspector</title>
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <svg class="logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+          <polygon points="12 2 22 20 2 20"></polygon>
+          <line x1="12" y1="2" x2="17" y2="20"></line>
+          <line x1="6.5" y1="12" x2="19.5" y2="12"></line>
+        </svg>
+        <div>
+          <div class="brand-title">refract</div>
+          <div class="brand-sub" id="tape-meta">Loading tape...</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span class="pill" id="merkle-badge">Merkle: Checking</span>
+        <button class="btn-primary" id="btn-verify-chain" type="button">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <polyline points="9 12 11 14 15 10"></polyline>
+          </svg>
+          Verify Merkle Chain
+        </button>
+      </div>
+    </header>
+
+    <section class="kpis" id="kpi-row">
+      <div class="kpi-card">
+        <div class="kpi-label">Exchanges</div>
+        <div class="kpi-value tabular" id="kpi-exchanges">-</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Unique Endpoints</div>
+        <div class="kpi-value tabular" id="kpi-endpoints">-</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">P50 / P95 Latency</div>
+        <div class="kpi-value tabular" id="kpi-latency">-</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Redactions Applied</div>
+        <div class="kpi-value tabular" id="kpi-redactions">-</div>
+      </div>
+    </section>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="traffic" role="tab">Traffic Waterfall</button>
+      <button class="tab" data-tab="openapi" role="tab">Schema (OpenAPI 3.1)</button>
+      <button class="tab" data-tab="diff" role="tab">Semantic Diff</button>
+      <button class="tab" data-tab="audit" role="tab">Merkle Audit</button>
+    </nav>
+
+    <main class="panels">
+      <section class="panel active" id="panel-traffic">
+        <div class="toolbar">
+          <input type="search" id="filter-query" placeholder="Filter by path, body, or ID..." aria-label="Search exchanges">
+          <select id="filter-method" aria-label="Filter by HTTP method">
+            <option value="">All Methods</option>
+            <option value="GET">GET</option>
+            <option value="POST">POST</option>
+            <option value="PUT">PUT</option>
+            <option value="PATCH">PATCH</option>
+            <option value="DELETE">DELETE</option>
+          </select>
+          <select id="filter-status" aria-label="Filter by status class">
+            <option value="">All Statuses</option>
+            <option value="2xx">2xx Success</option>
+            <option value="4xx">4xx Client</option>
+            <option value="5xx">5xx Server</option>
+          </select>
+        </div>
+        <div class="split-view">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Method</th>
+                  <th>Path</th>
+                  <th>Status</th>
+                  <th class="num">Latency</th>
+                  <th>Entry Hash</th>
+                </tr>
+              </thead>
+              <tbody id="exchange-rows"></tbody>
+            </table>
+          </div>
+          <aside class="drawer" id="detail-drawer">
+            <div class="drawer-empty">Select an exchange row to inspect headers, redacted payload, and Merkle proof.</div>
+          </aside>
+        </div>
+      </section>
+
+      <section class="panel" id="panel-openapi">
+        <div class="panel-header">
+          <h2>Synthesized OpenAPI 3.1 Specification</h2>
+          <button class="btn-secondary" id="btn-copy-openapi" type="button">Copy JSON</button>
+        </div>
+        <pre class="code-box" id="openapi-view">Loading OpenAPI 3.1...</pre>
+      </section>
+
+      <section class="panel" id="panel-diff">
+        <div class="panel-header">
+          <h2>Differential Contract Analysis</h2>
+          <span class="pill" id="diff-summary-pill">No candidate tape loaded</span>
+        </div>
+        <div id="diff-content" class="diff-list"></div>
+      </section>
+
+      <section class="panel" id="panel-audit">
+        <div class="panel-header">
+          <h2>Cryptographic Merkle Chain Verification</h2>
+        </div>
+        <pre class="code-box" id="audit-view">Click "Verify Merkle Chain" or load summary...</pre>
+      </section>
+    </main>
+  </div>
+  <script src="/assets/app.js"></script>
+</body>
+</html>
