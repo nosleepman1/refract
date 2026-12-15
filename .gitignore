@@ -1,0 +1,21 @@
+# Binaries
+refract
+refract.exe
+bin/
+dist/
+
+# Coverage and profiling
+coverage.out
+*.out
+*.prof
+*.test
+
+# Generated demo and local tapes
+.refract-demo/
+*.tape.tmp
+
+# OS / Editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
