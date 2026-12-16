@@ -25,9 +25,9 @@ const (
 
 // BuildInfo carries compile-time version metadata injected by ldflags or defaults.
 var (
-	Version = "1.0.0"
+	Version = "1.1.0"
 	Commit  = "dev"
-	Date    = "2026-12-15"
+	Date    = "2026-12-16"
 )
 
 // Run executes the refract CLI with args (excluding program name) and returns an
@@ -63,6 +63,18 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runInspect(ctx, rest, stdout, stderr)
 	case "demo":
 		return runDemo(ctx, rest, stdout, stderr)
+	case "keygen":
+		return runKeygen(ctx, rest, stdout, stderr)
+	case "sign":
+		return runSign(ctx, rest, stdout, stderr)
+	case "import":
+		return runImport(ctx, rest, stdout, stderr)
+	case "codegen":
+		return runCodegen(ctx, rest, stdout, stderr)
+	case "policy":
+		return runPolicy(ctx, rest, stdout, stderr)
+	case "mcp":
+		return runMCP(ctx, rest, stdout, stderr)
 	case "version", "--version", "-v":
 		return runVersion(rest, stdout, stderr)
 	default:
@@ -86,8 +98,15 @@ Commands:
   diff       Compare baseline vs candidate tapes (terminal, json, markdown, junit, sarif)
   infer      Synthesize an OpenAPI 3.1.0 specification (YAML or JSON) from a tape
   verify     Replay a baseline tape concurrently against a live target service
-  audit      Verify cryptographic Merkle hash chain & digest integrity of a tape
+  audit      Verify cryptographic Merkle hash chain & optional Ed25519 signature
   inspect    Launch the interactive Web Inspector UI for a tape (and optional diff)
+  keygen     Generate an Ed25519 key pair for signing and verifying tapes
+  sign       Sign a verified .tape file with an Ed25519 private key
+  import     Import a HAR 1.2 archive into a DLP-redacted Merkle-chained .tape
+  codegen    Generate Go, TypeScript (Vitest), or cURL contract tests from a tape
+  policy     Evaluate HTTP security header, cookie, CORS, and SLO policies
+  mcp        Start the JSON-RPC 2.0 MCP stdio server for AI coding agents
+  demo       Run zero-setup v1/v2 showcase (record, redact, audit, infer, diff, chaos)
   version    Print version and build metadata
 
 Run "refract <command> --help" for command-specific flags.`)

@@ -219,3 +219,67 @@ func TestCLIDemoAuditInferDiffVerifyPipeline(t *testing.T) {
 		t.Fatalf("interspersed inspect flags failed: code=%d err=%s", code, errBuf.String())
 	}
 }
+
+func TestCLIV11Commands(t *testing.T) {
+	dir := t.TempDir()
+	priv := filepath.Join(dir, "k.key")
+	pub := filepath.Join(dir, "k.pub")
+	var out, errBuf bytes.Buffer
+
+	// keygen
+	if code := Run(context.Background(), []string{"keygen", "--priv", priv, "--pub", pub}, &out, &errBuf); code != ExitOK || !strings.Contains(out.String(), "key_id=") {
+		t.Fatalf("keygen failed: code=%d out=%s err=%s", code, out.String(), errBuf.String())
+	}
+
+	// import HAR -> signed tape
+	harPath := filepath.Join(dir, "in.har")
+	tapePath := filepath.Join(dir, "imp.tape")
+	_ = os.WriteFile(harPath, []byte(`{"log":{"version":"1.2","entries":[{"startedDateTime":"2026-12-16T03:00:00Z","time":12,"request":{"method":"GET","url":"https://api.example.com/v1/health"},"response":{"status":200,"headers":[{"name":"Content-Type","value":"application/json"}],"content":{"mimeType":"application/json","text":"{\"ok\":true}"}}}]}}`), 0o644)
+
+	out.Reset()
+	errBuf.Reset()
+	if code := Run(context.Background(), []string{"import", harPath, "--out", tapePath, "--host", "api.example.com"}, &out, &errBuf); code != ExitOK || !strings.Contains(out.String(), "imported=1") {
+		t.Fatalf("import failed: code=%d out=%s err=%s", code, out.String(), errBuf.String())
+	}
+
+	// sign + audit --pubkey
+	out.Reset()
+	if code := Run(context.Background(), []string{"sign", tapePath, "--key", priv}, &out, &errBuf); code != ExitOK || !strings.Contains(out.String(), "signed=") {
+		t.Fatalf("sign failed: code=%d out=%s err=%s", code, out.String(), errBuf.String())
+	}
+	out.Reset()
+	if code := Run(context.Background(), []string{"audit", tapePath, "--pubkey", pub}, &out, &errBuf); code != ExitOK || !strings.Contains(out.String(), "[VALID]") {
+		t.Fatalf("audit --pubkey failed: code=%d out=%s err=%s", code, out.String(), errBuf.String())
+	}
+
+	// codegen (go, ts, curl)
+	codeOut := filepath.Join(dir, "contract_test.go")
+	out.Reset()
+	if code := Run(context.Background(), []string{"codegen", tapePath, "--lang", "go", "--out", codeOut}, &out, &errBuf); code != ExitOK {
+		t.Fatalf("codegen --out failed: code=%d err=%s", code, errBuf.String())
+	}
+	for _, lang := range []string{"ts", "curl"} {
+		out.Reset()
+		if code := Run(context.Background(), []string{"codegen", tapePath, "--lang", lang}, &out, &errBuf); code != ExitOK || out.Len() == 0 {
+			t.Fatalf("codegen %s failed: code=%d err=%s", lang, code, errBuf.String())
+		}
+	}
+
+	// policy (--require-hsts -> ExitFailure, --fail-on none -> ExitOK)
+	out.Reset()
+	if code := Run(context.Background(), []string{"policy", tapePath, "--require-hsts"}, &out, &errBuf); code != ExitFailure {
+		t.Fatalf("policy expected ExitFailure with --require-hsts, got %d", code)
+	}
+	out.Reset()
+	if code := Run(context.Background(), []string{"policy", tapePath, "--format", "json", "--fail-on", "none"}, &out, &errBuf); code != ExitOK || !strings.Contains(out.String(), "SEC_HSTS_MISSING") {
+		t.Fatalf("policy json expected ExitOK, got %d out=%s", code, out.String())
+	}
+
+	// mcp stdio helper
+	out.Reset()
+	errBuf.Reset()
+	in := strings.NewReader("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n")
+	if code := runMCPWithIO(context.Background(), nil, in, &out, &errBuf); code != ExitOK || !strings.Contains(out.String(), `"id":1`) {
+		t.Fatalf("runMCPWithIO failed: code=%d out=%s err=%s", code, out.String(), errBuf.String())
+	}
+}

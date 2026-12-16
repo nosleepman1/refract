@@ -12,6 +12,7 @@ import (
 func runAudit(_ context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("audit", stderr)
 	asJSON := fs.Bool("json", false, "Emit machine-readable JSON audit report")
+	pubKey := fs.String("pubkey", "", "Verify trailing Ed25519 signature against PEM public key")
 	if err := parseInterspersed(fs, args); err != nil {
 		return ExitUsage
 	}
@@ -20,7 +21,15 @@ func runAudit(_ context.Context, args []string, stdout, stderr io.Writer) int {
 		return ExitUsage
 	}
 
-	res, err := tape.VerifyFile(fs.Arg(0))
+	var (
+		res tape.AuditResult
+		err error
+	)
+	if *pubKey != "" {
+		res, err = tape.VerifyFileSignature(fs.Arg(0), *pubKey)
+	} else {
+		res, err = tape.VerifyFile(fs.Arg(0))
+	}
 	if err != nil {
 		fmt.Fprintf(stderr, "audit: %v\n", err)
 		return ExitFailure
