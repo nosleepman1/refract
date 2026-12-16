@@ -178,6 +178,11 @@ func Read(r io.Reader) (*Tape, error) {
 				return nil, fmt.Errorf("tape line %d: missing exchange payload", lineNum)
 			}
 			out.Exchanges = append(out.Exchanges, *env.Exchange)
+		case "signature":
+			if env.Signature == nil {
+				return nil, fmt.Errorf("tape line %d: missing signature payload", lineNum)
+			}
+			out.Signature = env.Signature
 		default:
 			return nil, fmt.Errorf("tape line %d: unknown record kind %q", lineNum, env.Kind)
 		}

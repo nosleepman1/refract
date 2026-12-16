@@ -24,11 +24,23 @@ const (
 	EncodingBase64 = "base64"
 )
 
-// Envelope wraps either a Header or an Exchange line in an NDJSON tape file.
+// Envelope wraps a Header, Exchange, or Signature line in an NDJSON tape file.
 type Envelope struct {
-	Kind     string    `json:"kind"`
-	Header   *Header   `json:"header,omitempty"`
-	Exchange *Exchange `json:"exchange,omitempty"`
+	Kind      string           `json:"kind"`
+	Header    *Header          `json:"header,omitempty"`
+	Exchange  *Exchange        `json:"exchange,omitempty"`
+	Signature *SignatureRecord `json:"signature,omitempty"`
+}
+
+// SignatureRecord stores an Ed25519 cryptographic attestation over the tape's
+// Merkle tip hash and exchange count.
+type SignatureRecord struct {
+	Algorithm       string    `json:"algorithm"`
+	KeyID           string    `json:"key_id"`
+	TipHash         string    `json:"tip_hash"`
+	TotalExchanges  int       `json:"total_exchanges"`
+	SignedAt        time.Time `json:"signed_at"`
+	SignatureBase64 string    `json:"signature_base64"`
 }
 
 // Header stores metadata about how and when a tape was recorded.
@@ -97,6 +109,7 @@ type ChaosRecord struct {
 type Tape struct {
 	Header    Header
 	Exchanges []Exchange
+	Signature *SignatureRecord
 }
 
 // EncodeBody encodes raw body bytes as UTF-8 when valid, or base64 otherwise,
