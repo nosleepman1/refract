@@ -1,8 +1,11 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"go/parser"
+	"go/token"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +17,11 @@ import (
 	"time"
 
 	"github.com/nosleepman1/refract/internal/chaos"
+	"github.com/nosleepman1/refract/internal/codegen"
 	"github.com/nosleepman1/refract/internal/diff"
+	"github.com/nosleepman1/refract/internal/har"
+	"github.com/nosleepman1/refract/internal/mcp"
+	"github.com/nosleepman1/refract/internal/policy"
 	"github.com/nosleepman1/refract/internal/proxy"
 	"github.com/nosleepman1/refract/internal/redact"
 	"github.com/nosleepman1/refract/internal/replay"
@@ -225,4 +232,127 @@ func TestFullRefractLifecycleEndToEnd(t *testing.T) {
 		t.Fatalf("verify v2 against v1 tape should fail with breaking findings: %+v err=%v", failRep, err)
 	}
 	_ = json.Valid
+}
+
+func TestV11WorkflowEndToEnd(t *testing.T) {
+	dir := t.TempDir()
+	synthStripe := "sk" + "_test_" + strings.Repeat("v11e", 6)
+
+	harContent := `{
+		"log": {
+			"version": "1.2",
+			"entries": [
+				{
+					"startedDateTime": "2026-12-16T03:00:00Z",
+					"time": 85.0,
+					"request": {
+						"method": "POST",
+						"url": "https://api.v11.example.com/v1/sessions",
+						"headers": [{"name": "Authorization", "value": "Bearer e2e-session-secret"}],
+						"postData": {"mimeType": "application/json", "text": "{\"user\":\"u1\"}"}
+					},
+					"response": {
+						"status": 201,
+						"headers": [
+							{"name": "Content-Type", "value": "application/json"},
+							{"name": "Access-Control-Allow-Origin", "value": "*"},
+							{"name": "Access-Control-Allow-Credentials", "value": "true"},
+							{"name": "Set-Cookie", "value": "sid=xyz; Path=/"},
+							{"name": "X-Powered-By", "value": "Express"}
+						],
+						"content": {"mimeType": "application/json", "text": "{\"token\":\"` + synthStripe + `\",\"ok\":true}"}
+					}
+				}
+			]
+		}
+	}`
+
+	harPath := filepath.Join(dir, "capture.har")
+	tapePath := filepath.Join(dir, "v11.tape")
+	_ = os.WriteFile(harPath, []byte(harContent), 0o644)
+
+	// 1. HAR 1.2 import + DLP redaction.
+	red, _ := redact.New(redact.Config{Mode: redact.ModeTokenize, Salt: []byte("v11-e2e-salt-32-bytes-long-00000")})
+	impRes, err := har.ImportFile(harPath, tapePath, har.ImportOptions{HostFilter: "api.v11.example.com", Redactor: red})
+	if err != nil || impRes.Imported != 1 || impRes.Redactions < 2 {
+		t.Fatalf("HAR import failed: res=%+v err=%v", impRes, err)
+	}
+	rawTape, _ := os.ReadFile(tapePath)
+	if strings.Contains(string(rawTape), synthStripe) || strings.Contains(string(rawTape), "e2e-session-secret") {
+		t.Fatal("secret leaked into HAR-imported tape")
+	}
+
+	// 2. Ed25519 keygen, signing, verification & tamper detection.
+	privPath := filepath.Join(dir, "v11.key")
+	pubPath := filepath.Join(dir, "v11.pub")
+	if _, err := tape.WriteKeyPair(privPath, pubPath); err != nil {
+		t.Fatalf("WriteKeyPair: %v", err)
+	}
+	if _, err := tape.SignFile(tapePath, privPath); err != nil {
+		t.Fatalf("SignFile: %v", err)
+	}
+	if res, err := tape.VerifyFileSignature(tapePath, pubPath); err != nil || !res.Valid {
+		t.Fatalf("VerifyFileSignature failed: res=%+v err=%v", res, err)
+	}
+	tampered := filepath.Join(dir, "tampered.tape")
+	_ = os.WriteFile(tampered, []byte(strings.Replace(string(rawTape), `"ok":true`, `"ok":false`, 1)), 0o644)
+	if res, _ := tape.VerifyFileSignature(tampered, pubPath); res.Valid {
+		t.Fatal("tampered signed tape should fail signature verification")
+	}
+
+	// 3. Security & SLO policy evaluation.
+	tp, err := tape.ReadFile(tapePath)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	polRep, err := policy.Evaluate(tp, policy.Options{MaxP95Ms: 50, RequireHSTS: true})
+	if err != nil || polRep.Summary.Passed {
+		t.Fatalf("expected policy violations, got %+v err=%v", polRep, err)
+	}
+	polKinds := make(map[diff.ChangeKind]bool)
+	for _, f := range polRep.Findings {
+		polKinds[f.Kind] = true
+	}
+	for _, want := range []diff.ChangeKind{policy.KindUnsafeCORS, policy.KindInsecureCookie, policy.KindServerBannerLeak, policy.KindSLOP95Exceeded} {
+		if !polKinds[want] {
+			t.Errorf("missing expected policy finding %s: %+v", want, polRep.Findings)
+		}
+	}
+
+	// 4. Contract test codegen (Go syntax-parsed, TS, cURL).
+	goSrc, err := codegen.Generate(tp, codegen.Options{Target: codegen.TargetGo})
+	if err != nil {
+		t.Fatalf("codegen go: %v", err)
+	}
+	if _, err := parser.ParseFile(token.NewFileSet(), "e2e_contract_test.go", goSrc, parser.AllErrors); err != nil {
+		t.Fatalf("generated Go failed parser: %v", err)
+	}
+	tsSrc, err := codegen.Generate(tp, codegen.Options{Target: codegen.TargetTS})
+	if err != nil || !strings.Contains(string(tsSrc), "vitest") {
+		t.Fatalf("codegen ts failed: err=%v", err)
+	}
+	curlSrc, err := codegen.Generate(tp, codegen.Options{Target: codegen.TargetCurl})
+	if err != nil || !strings.Contains(string(curlSrc), "curl") {
+		t.Fatalf("codegen curl failed: err=%v", err)
+	}
+
+	// 5. MCP JSON-RPC 2.0 server invoking audit, policy, and codegen.
+	mcpIn := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"refract_audit","arguments":{"tape_path":` + mustJSON(tapePath) + `,"pubkey_path":` + mustJSON(pubPath) + `}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"refract_policy","arguments":{"tape_path":` + mustJSON(tapePath) + `,"max_p95_ms":50}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"refract_codegen","arguments":{"tape_path":` + mustJSON(tapePath) + `,"lang":"go"}}}`,
+	}, "\n") + "\n"
+	var mcpOut bytes.Buffer
+	if err := mcp.NewServer(strings.NewReader(mcpIn), &mcpOut).Serve(context.Background()); err != nil {
+		t.Fatalf("MCP Serve failed: %v", err)
+	}
+	outLines := strings.Split(strings.TrimSpace(mcpOut.String()), "\n")
+	if len(outLines) != 3 || !strings.Contains(outLines[0], `"isError":false`) || !strings.Contains(outLines[2], `TestRefractContract`) {
+		t.Fatalf("unexpected MCP E2E responses:\n%s", mcpOut.String())
+	}
+}
+
+func mustJSON(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
 }
