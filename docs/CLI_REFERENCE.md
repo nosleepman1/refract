@@ -80,13 +80,49 @@ Replays recorded exchanges concurrently against a live `--target` service.
 - `--ignore-path PATH` (repeatable)
 
 ### `refract audit TAPE`
-Verifies Merkle hash linkage, sequence monotonicity, and SHA-256 body digests.
+Verifies Merkle hash linkage, sequence monotonicity, SHA-256 body digests, and optional Ed25519 signature.
 - `--json` (emit JSON audit report)
+- `--pubkey FILE` (verify trailing Ed25519 signature against PEM public key)
 
 ### `refract inspect TAPE`
 Starts the embedded interactive dark-mode Web Inspector UI.
 - `--listen ADDR` (default `:8095`)
 - `--diff CANDIDATE` (optional candidate tape for side-by-side semantic diff)
+
+### `refract keygen`
+Generates an Ed25519 PKCS#8/PKIX PEM key pair for signing tapes.
+- `--priv FILE` (default `refract.key`)
+- `--pub FILE` (default `refract.pub`)
+
+### `refract sign TAPE`
+Verifies Merkle integrity and attaches an Ed25519 signature over `tip_hash` and `total_exchanges`.
+- `--key FILE` (default `refract.key`)
+
+### `refract import HAR_FILE`
+Imports a HAR 1.2 JSON archive into a DLP-redacted, Merkle-chained `.tape`.
+- `--out FILE` (default `imported.tape`)
+- `--host SUBSTR` (filter requests by host substring)
+- `--redact MODE` (`tokenize` | `mask` | `off`)
+- `--pii` (also redact email PII)
+
+### `refract codegen TAPE`
+Generates executable contract tests directly from recorded exchanges.
+- `--lang LANG` (`go` | `ts` | `curl`, default `go`)
+- `--out FILE` (write to file instead of stdout)
+- `--package NAME` (Go package name when `--lang go`, default `contract_test`)
+- `--base-url URL` (override default base URL)
+
+### `refract policy TAPE`
+Evaluates HTTP security headers (`Strict-Transport-Security`, `Content-Security-Policy`, `X-Content-Type-Options`, CORS, `Set-Cookie`, server banners) and latency/error SLOs.
+- `--max-p95-ms FLOAT` (endpoint p95 latency budget in ms)
+- `--max-error-rate FLOAT` (endpoint 5xx ratio budget in `[0,1]`)
+- `--require-hsts` (treat missing HSTS as `BREAKING`)
+- `--require-csp` (treat missing CSP as `BREAKING`)
+- `--format FMT` (`terminal`, `json`, `markdown`, `junit`, `sarif`)
+- `--fail-on LEVEL` (`breaking`, `warning`, `none`, default `breaking`)
+
+### `refract mcp`
+Runs the JSON-RPC 2.0 MCP server over `stdin`/`stdout` for AI coding agents. See [MCP.md](MCP.md).
 
 ### `refract version`
 Prints version, commit, build date, Go version, and OS/architecture.

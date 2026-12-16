@@ -8,9 +8,10 @@ Every non-empty line is a JSON object wrapped in an `Envelope`:
 
 ```json
 {
-  "kind": "header" | "exchange",
+  "kind": "header" | "exchange" | "signature",
   "header": { ... },
-  "exchange": { ... }
+  "exchange": { ... },
+  "signature": { ... }
 }
 ```
 
@@ -68,3 +69,14 @@ Where `CanonicalJSON`:
    - Decode request/response bodies and verify `SHA256(bytes) == body_sha256`.
    - Recompute $H = \text{ComputeEntryHash}(\text{ex.PrevHash}, \text{ex})$ and assert `ex.EntryHash == H`.
    - Set `expectedPrev = ex.EntryHash`.
+
+### 3.1 Optional Ed25519 Signature Record
+
+A signed tape appends a trailing `"kind": "signature"` envelope containing:
+- `algorithm`: `"ed25519"`
+- `key_id`: first 16 hex chars of `SHA256(PKIXPublicKey)`
+- `tip_hash` & `total_exchanges`: Merkle tip and count attested
+- `signed_at`: UTC RFC3339 timestamp
+- `signature_base64`: Ed25519 signature over `"refract/v1:" + tip_hash + ":" + strconv.Itoa(total_exchanges)`
+
+`refract audit --pubkey <pub.pem>` verifies both the full Merkle chain and the Ed25519 attestation.

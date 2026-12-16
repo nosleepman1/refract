@@ -13,6 +13,9 @@
 - **Offline Semantic Replay & Seeded Chaos (`refract replay`):** Matches requests by exact canonical digest or structural path+Jaccard similarity, and injects reproducible latency spikes, HTTP faults, and payload truncation via a 64-bit seeded PCG generator (`--chaos-seed`).
 - **Non-Blocking Dark-Launch Shadowing (`refract shadow`):** Serves `primary` traffic synchronously while mirroring bounded copies asynchronously to `candidate` across a worker pool, surfacing live divergences at `/_refract/metrics` and `/_refract/divergences`.
 - **Embedded Web Inspector (`refract inspect`):** Zero-runtime dark-mode UI (`//go:embed`) with traffic waterfall, payload drawer, synthesized OpenAPI 3.1 viewer, semantic diff view, and live Merkle chain verifier.
+- **Native MCP Server (`refract mcp`):** Zero-dependency JSON-RPC 2.0 stdio server exposing `refract_audit`, `refract_summary`, `refract_diff`, `refract_infer`, `refract_policy`, and `refract_codegen` directly to AI coding agents.
+- **Contract Test Codegen (`refract codegen`) & HAR 1.2 Import (`refract import`):** Convert browser HAR captures into redacted tapes or export tapes into Go, TypeScript (Vitest), and POSIX cURL test suites.
+- **Ed25519 Signing & Security/SLO Policies (`refract keygen`, `refract sign`, `refract policy`):** Cryptographically attest tapes with Ed25519 signatures and enforce HSTS, CSP, `nosniff`, CORS, `Set-Cookie`, p95 latency, and error-rate gates.
 
 ---
 
@@ -56,8 +59,14 @@ flowchart LR
 | `diff` | Compare baseline vs candidate tapes | `--format`, `--fail-on`, `--ignore-path` |
 | `infer` | Synthesize OpenAPI 3.1 from traffic | `--format yaml\|json`, `--out` |
 | `verify` | Replay tape concurrently vs live target | `--target`, `--concurrency`, `--header` |
-| `audit` | Verify Merkle chain & body SHA-256 digests | `--json` |
+| `audit` | Verify Merkle chain & Ed25519 signature | `--json`, `--pubkey` |
 | `inspect` | Open interactive Web Inspector UI | `--diff`, `--listen` |
+| `keygen` | Generate Ed25519 signing key pair | `--priv`, `--pub` |
+| `sign` | Sign a verified `.tape` file | `--key` |
+| `import` | Import HAR 1.2 archive into redacted tape | `--out`, `--host`, `--redact`, `--pii` |
+| `codegen` | Generate Go, TypeScript, or cURL tests | `--lang go\|ts\|curl`, `--out` |
+| `policy` | Evaluate HTTP security headers & SLOs | `--max-p95-ms`, `--require-hsts`, `--format` |
+| `mcp` | Start JSON-RPC 2.0 MCP stdio server | — |
 | `version` | Print build & runtime metadata | `--json` |
 
 ---
@@ -67,6 +76,7 @@ flowchart LR
 - [Deep Analysis & Selection Rationale](docs/ANALYSIS.md)
 - [System Architecture](docs/ARCHITECTURE.md)
 - [CLI Reference](docs/CLI_REFERENCE.md)
+- [MCP Server Guide (`refract mcp`)](docs/MCP.md)
 - [`refract/v1` Tape Specification](docs/TAPE_SPEC.md)
 - [Security & DLP Model](docs/SECURITY.md)
 - [Architecture Decision Records](docs/adr/)

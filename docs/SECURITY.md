@@ -26,6 +26,10 @@ In default `tokenize` mode:
 - **Shadow Mirroring:** Asynchronous mirroring uses a bounded channel (`QueueSize`, default `256`). If the candidate falls behind, excess mirror jobs are dropped cleanly (`Dropped` counter incremented) so primary traffic latency is never degraded.
 - **NDJSON Scanner:** Tape parsing uses an explicit `16 MiB` max line limit (`maxTapeLineBytes`) rather than unbounded reads.
 
-## 4. Zero-Dependency Supply Chain
+## 4. Ed25519 Cryptographic Tape Attestation
+
+For CI/CD provenance and supply-chain verification, `refract keygen` and `refract sign` sign the verified Merkle tip (`"refract/v1:" + tip_hash + ":" + total_exchanges`) with an Ed25519 private key (`0600` file permissions). `refract audit --pubkey` refuses unsigned or tampered tapes.
+
+## 5. Zero-Dependency Supply Chain
 
 `refract` uses zero third-party Go modules (`go.mod` contains only `module` and `go 1.26`). Every cryptographic, HTTP, JSON, XML, and PRNG primitive comes directly from the Go standard library.
