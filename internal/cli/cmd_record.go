@@ -19,7 +19,7 @@ func runRecord(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	redactMode := fs.String("redact", "", "Redaction mode: tokenize, mask, or off")
 	pii := fs.Bool("pii", false, "Also redact email PII")
 	cfgPath := fs.String("config", "", "Optional refract.json config file")
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return ExitUsage
 	}
 	if *upstreamRaw == "" {

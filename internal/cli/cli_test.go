@@ -199,4 +199,23 @@ func TestCLIDemoAuditInferDiffVerifyPipeline(t *testing.T) {
 			t.Fatalf("args %v expected ExitUsage, got %d (stderr=%s)", badArgs, c, errBuf.String())
 		}
 	}
+
+	// Interspersed flags (flags placed after positional arguments).
+	out.Reset()
+	errBuf.Reset()
+	if code := Run(context.Background(), []string{"audit", baseTape, "--json"}, &out, &errBuf); code != ExitOK || !strings.Contains(out.String(), `"valid": true`) {
+		t.Fatalf("interspersed audit flags failed: code=%d out=%s err=%s", code, out.String(), errBuf.String())
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := Run(context.Background(), []string{"diff", baseTape, candTape, "--format", "json", "--fail-on", "none"}, &out, &errBuf); code != ExitOK || !strings.Contains(out.String(), `"summary"`) {
+		t.Fatalf("interspersed diff flags failed: code=%d out=%s err=%s", code, out.String(), errBuf.String())
+	}
+	ctxInsp, cancelInsp := context.WithTimeout(context.Background(), 120*time.Millisecond)
+	defer cancelInsp()
+	out.Reset()
+	errBuf.Reset()
+	if code := Run(ctxInsp, []string{"inspect", baseTape, "--diff", candTape, "--listen", "127.0.0.1:0"}, &out, &errBuf); code != ExitOK {
+		t.Fatalf("interspersed inspect flags failed: code=%d err=%s", code, errBuf.String())
+	}
 }

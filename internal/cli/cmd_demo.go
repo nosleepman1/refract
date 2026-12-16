@@ -14,7 +14,7 @@ func runDemo(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("demo", stderr)
 	outDir := fs.String("out", ".refract-demo", "Output directory for generated demo artifacts")
 	asJSON := fs.Bool("json", false, "Emit machine-readable JSON demo summary")
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return ExitUsage
 	}
 

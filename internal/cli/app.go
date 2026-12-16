@@ -111,6 +111,44 @@ func newFlagSet(name string, stderr io.Writer) *flag.FlagSet {
 	return fs
 }
 
+// parseInterspersed reorders flags (and their values) before positional
+// arguments so users can pass flags either before or after positional paths.
+func parseInterspersed(fs *flag.FlagSet, args []string) error {
+	flagArgs := make([]string, 0, len(args))
+	posArgs := make([]string, 0, len(args))
+
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			posArgs = append(posArgs, args[i:]...)
+			break
+		}
+		if strings.HasPrefix(a, "-") && a != "-" {
+			name := strings.TrimPrefix(strings.TrimPrefix(a, "-"), "-")
+			if strings.ContainsRune(name, '=') {
+				flagArgs = append(flagArgs, a)
+				continue
+			}
+			f := fs.Lookup(name)
+			if f != nil {
+				if bf, ok := f.Value.(interface{ IsBoolFlag() bool }); ok && bf.IsBoolFlag() {
+					flagArgs = append(flagArgs, a)
+					continue
+				}
+				if i+1 < len(args) {
+					flagArgs = append(flagArgs, a, args[i+1])
+					i++
+					continue
+				}
+			}
+			flagArgs = append(flagArgs, a)
+			continue
+		}
+		posArgs = append(posArgs, a)
+	}
+	return fs.Parse(append(flagArgs, posArgs...))
+}
+
 func loadOptionalConfig(path string) (config.Config, error) {
 	if path == "" {
 		return config.Default(), nil

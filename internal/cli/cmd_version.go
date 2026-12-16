@@ -10,7 +10,7 @@ import (
 func runVersion(args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("version", stderr)
 	asJSON := fs.Bool("json", false, "Emit JSON version metadata")
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return ExitUsage
 	}
 	if *asJSON {

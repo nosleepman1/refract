@@ -14,7 +14,7 @@ func runInspect(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	fs := newFlagSet("inspect", stderr)
 	listenAddr := fs.String("listen", ":8095", "Web Inspector HTTP listen address")
 	diffTapePath := fs.String("diff", "", "Optional candidate .tape for side-by-side semantic diff")
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return ExitUsage
 	}
 	if fs.NArg() < 1 {

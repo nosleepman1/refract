@@ -19,7 +19,7 @@ func runShadow(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	strictValues := fs.Bool("strict-values", false, "Flag scalar JSON value drift as warnings")
 	var ignorePaths stringListFlag
 	fs.Var(&ignorePaths, "ignore-path", "JSONPath expression to ignore during live diff (repeatable)")
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return ExitUsage
 	}
 	if *primaryRaw == "" || *candidateRaw == "" {

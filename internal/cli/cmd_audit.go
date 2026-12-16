@@ -12,7 +12,7 @@ import (
 func runAudit(_ context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("audit", stderr)
 	asJSON := fs.Bool("json", false, "Emit machine-readable JSON audit report")
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return ExitUsage
 	}
 	if fs.NArg() < 1 {

@@ -25,7 +25,7 @@ func runVerify(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	var ignorePaths stringListFlag
 	fs.Var(&headers, "header", "Extra header K:V to inject on replayed requests (repeatable)")
 	fs.Var(&ignorePaths, "ignore-path", "JSONPath expression to ignore (repeatable)")
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return ExitUsage
 	}
 	if fs.NArg() < 1 || *targetRaw == "" {

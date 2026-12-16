@@ -20,7 +20,7 @@ func runReplay(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	cycle := fs.Bool("cycle", true, "Cycle sequential exchanges after exhausting tape")
 	var ignorePaths stringListFlag
 	fs.Var(&ignorePaths, "ignore-path", "JSONPath expression to ignore during matching (repeatable)")
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return ExitUsage
 	}
 	if fs.NArg() < 1 {

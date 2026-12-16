@@ -18,7 +18,7 @@ func runInfer(_ context.Context, args []string, stdout, stderr io.Writer) int {
 	title := fs.String("title", "Refract Synthesized API", "OpenAPI info.title")
 	version := fs.String("version", "1.0.0", "OpenAPI info.version")
 	includeStats := fs.Bool("stats", true, "Include x-refract-stats latency extensions")
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return ExitUsage
 	}
 	if fs.NArg() < 1 {
