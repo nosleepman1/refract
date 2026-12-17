@@ -25,7 +25,7 @@ const (
 
 // BuildInfo carries compile-time version metadata injected by ldflags or defaults.
 var (
-	Version = "1.2.0"
+	Version = "1.2.1"
 	Commit  = "dev"
 	Date    = "2026-12-17"
 )

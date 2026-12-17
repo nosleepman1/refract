@@ -24,7 +24,7 @@ import (
 
 const (
 	protocolVersion = "2024-11-05"
-	serverVersion   = "1.2.0"
+	serverVersion   = "1.2.1"
 )
 
 type rpcRequest struct {

@@ -112,7 +112,7 @@ func Export(t *tape.Tape, w io.Writer) error {
 	arch := exportArchive{
 		Log: exportLog{
 			Version: "1.2",
-			Creator: creator{Name: "refract", Version: "1.2.0"},
+			Creator: creator{Name: "refract", Version: "1.2.1"},
 			Entries: entries,
 		},
 	}

@@ -2,6 +2,17 @@
 
 All notable changes to `refract` are documented in this file.
 
+## [1.2.1] - 2026-12-17
+
+### Changed & Added
+- **Taaruu DevTools Web Inspector Redesign (`internal/inspector/web/*`)**:
+  - Replaced the flat top-stacked inspector layout with a collapsible 2-group left sidebar (`244px` <-> `68px` desktop, tactile `>= 44px` mobile bottom tab bar) and Dark/Light theme toggle persisted in `localStorage`.
+  - Applied 60-30-10 layered charcoal surfaces (`#0A0A0C` -> `#121216` -> `#1A1A20`) with a single surgical Indigo focal accent (`#6366F1`), unified inline SVG icons, concentric radii, and strict `tabular-nums` alignment.
+  - Added an instant `0ms` `Ctrl+K` / `Cmd+K` Command Palette indexing views, actions, and exchanges plus keyboard navigation shortcuts (`/`, `1`-`6`, `ArrowUp`/`ArrowDown`, `c`, `v`).
+  - Applied Emil Kowalski GPU-only micro-interactions, tactile press feedback, locked-width async spinner on `Verify Chain`, dimension-matched skeletons, 5 UI states (including filtered-empty `Reset`), Sonner-style toast notifications, and `@media (prefers-reduced-motion: reduce)`.
+  - Upgraded the exchange inspection drawer into structured sub-tabs (`Overview`, `Headers`, `SSE`, `Merkle Proof`), added inline waterfall latency bars, and added a `Require CSP` policy switch.
+- **Inspector Regression Tests (`internal/inspector/server_test.go`)**: Added assertions verifying Taaruu UI elements, `prefers-reduced-motion`, `tabular-nums`, zero `transition: all` usage, toast/theme scripts, and `require_csp=true` policy queries.
+
 ## [1.2.0] - 2026-12-17
 
 ### Added
