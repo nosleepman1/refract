@@ -16,10 +16,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nosleepman1/refract/internal/bench"
 	"github.com/nosleepman1/refract/internal/chaos"
 	"github.com/nosleepman1/refract/internal/codegen"
 	"github.com/nosleepman1/refract/internal/diff"
 	"github.com/nosleepman1/refract/internal/har"
+	"github.com/nosleepman1/refract/internal/inspector"
 	"github.com/nosleepman1/refract/internal/mcp"
 	"github.com/nosleepman1/refract/internal/policy"
 	"github.com/nosleepman1/refract/internal/proxy"
@@ -355,4 +357,127 @@ func TestV11WorkflowEndToEnd(t *testing.T) {
 func mustJSON(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
+}
+
+func TestV12WorkflowEndToEnd(t *testing.T) {
+	dir := t.TempDir()
+	synthSSEKey := "sk" + "_live_" + strings.Repeat("v12s", 6)
+
+	// 1. Live SSE upstream + redacting proxy capture + offline SSE chunk chaos replay.
+	sseUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+		for _, frame := range []string{
+			"data: {\"delta\":\"Hello\",\"api_key\":\"" + synthSSEKey + "\"}\n\n",
+			"data: {\"delta\":\" World\"}\n\n",
+			"data: [DONE]\n\n",
+		} {
+			_, _ = io.WriteString(w, frame)
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+	}))
+	defer sseUpstream.Close()
+
+	uSSE, _ := url.Parse(sseUpstream.URL)
+	sseTapePath := filepath.Join(dir, "sse.tape")
+	red, _ := redact.New(redact.Config{Mode: redact.ModeTokenize, Salt: []byte("v12-e2e-salt-32-bytes-long-00000")})
+	wr, err := tape.CreateFile(sseTapePath, tape.Header{Generator: "v12-e2e", RedactionMode: red.Mode(), Upstream: uSSE.String()})
+	if err != nil {
+		t.Fatalf("CreateFile: %v", err)
+	}
+	rec, err := proxy.NewRecorder(proxy.Config{Upstream: uSSE, Writer: wr, Redactor: red})
+	if err != nil {
+		t.Fatalf("NewRecorder: %v", err)
+	}
+	pSrv := httptest.NewServer(rec)
+	resp, err := http.Post(pSrv.URL+"/v1/chat/completions", "application/json", strings.NewReader(`{"stream":true}`))
+	if err != nil {
+		t.Fatalf("POST SSE proxy: %v", err)
+	}
+	_, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	pSrv.Close()
+	_ = wr.Close()
+
+	rawSSE, _ := os.ReadFile(sseTapePath)
+	if strings.Contains(string(rawSSE), synthSSEKey) {
+		t.Fatal("secret leaked into SSE tape")
+	}
+	sseTape, err := tape.ReadFile(sseTapePath)
+	if err != nil || len(sseTape.Exchanges) != 1 || len(sseTape.Exchanges[0].Response.StreamChunks) != 3 {
+		t.Fatalf("expected 3 captured SSE chunks, got %+v err=%v", sseTape, err)
+	}
+
+	rSrv, err := replay.NewServer(replay.ServerConfig{
+		Tape:        sseTape,
+		MatchOpts:   replay.MatchOptions{Mode: replay.ModeStateless},
+		ChaosPolicy: chaos.Policy{Enabled: true, Seed: 5, TruncateRate: 1.0, TruncateRatio: 0.67},
+		SkipSleep:   true,
+	})
+	if err != nil {
+		t.Fatalf("replay.NewServer: %v", err)
+	}
+	repTS := httptest.NewServer(rSrv)
+	repResp, _ := http.Post(repTS.URL+"/v1/chat/completions", "application/json", strings.NewReader(`{"stream":true}`))
+	repBody, _ := io.ReadAll(repResp.Body)
+	_ = repResp.Body.Close()
+	repTS.Close()
+	if repResp.Header.Get("X-Refract-Stream") != "sse" || strings.Contains(string(repBody), "[DONE]") {
+		t.Fatalf("expected truncated SSE chaos stream, got hdr=%q body=%s", repResp.Header.Get("X-Refract-Stream"), repBody)
+	}
+
+	// 2. Tape algebra (filter + merge) + HAR export/re-import roundtrip.
+	merged, err := tape.Merge([]*tape.Tape{sseTape, sseTape}, true)
+	if err != nil || len(merged.Exchanges) != 2 {
+		t.Fatalf("Merge failed: err=%v", err)
+	}
+	filtered := tape.Filter(merged, tape.FilterOptions{Methods: []string{"POST"}, PathPrefix: "/v1/chat"})
+	mergedPath := filepath.Join(dir, "merged.tape")
+	if err := tape.WriteFile(mergedPath, filtered); err != nil {
+		t.Fatalf("WriteFile merged: %v", err)
+	}
+	if audit, err := tape.VerifyFile(mergedPath); err != nil || !audit.Valid {
+		t.Fatalf("merged tape audit failed: %+v err=%v", audit, err)
+	}
+	harPath := filepath.Join(dir, "roundtrip.har")
+	if err := har.ExportFile(filtered, harPath); err != nil {
+		t.Fatalf("har.ExportFile: %v", err)
+	}
+	reimpPath := filepath.Join(dir, "reimp.tape")
+	if impRes, err := har.ImportFile(harPath, reimpPath, har.ImportOptions{Redactor: red}); err != nil || impRes.Imported != 2 {
+		t.Fatalf("HAR roundtrip ImportFile failed: res=%+v err=%v", impRes, err)
+	}
+
+	// 3. Load runner + SVG histogram.
+	loadTarget := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer loadTarget.Close()
+	ltURL, _ := url.Parse(loadTarget.URL)
+	bRunner, _ := bench.NewRunner(bench.Options{Target: ltURL, VUs: 2, TotalRequests: 16})
+	bRes, err := bRunner.Run(context.Background(), sseTape)
+	if err != nil || bRes.TotalRequests != 16 || bRes.P50Ms > bRes.P95Ms || bRes.P95Ms > bRes.P99Ms || bRes.P99Ms > bRes.P999Ms {
+		t.Fatalf("bench failed: res=%+v err=%v", bRes, err)
+	}
+	if !strings.Contains(string(bench.RenderSVG(bRes)), "<svg") {
+		t.Fatal("expected valid SVG histogram")
+	}
+
+	// 4. Web Inspector v2 endpoints.
+	insp, err := inspector.NewServer(sseTape, nil, diff.Options{})
+	if err != nil {
+		t.Fatalf("inspector.NewServer: %v", err)
+	}
+	iTS := httptest.NewServer(insp)
+	defer iTS.Close()
+	for _, ep := range []string{"/api/policy", "/api/codegen?lang=ts", "/api/exchanges/1/curl"} {
+		r, err := http.Get(iTS.URL + ep)
+		if err != nil || r.StatusCode != http.StatusOK {
+			t.Fatalf("inspector %s failed: err=%v status=%v", ep, err, r.StatusCode)
+		}
+		_ = r.Body.Close()
+	}
 }
