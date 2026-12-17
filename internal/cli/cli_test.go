@@ -283,3 +283,47 @@ func TestCLIV11Commands(t *testing.T) {
 		t.Fatalf("runMCPWithIO failed: code=%d out=%s err=%s", code, out.String(), errBuf.String())
 	}
 }
+
+func TestCLIV12TapeOpsAndBench(t *testing.T) {
+	dir := t.TempDir()
+	var out, errBuf bytes.Buffer
+
+	if code := Run(context.Background(), []string{"demo", "--out", dir, "--json"}, &out, &errBuf); code != ExitOK {
+		t.Fatalf("demo failed: %d", code)
+	}
+	baseTape := filepath.Join(dir, "baseline.tape")
+	filteredTape := filepath.Join(dir, "filtered.tape")
+	mergedTape := filepath.Join(dir, "merged.tape")
+	harOut := filepath.Join(dir, "out.har")
+	svgOut := filepath.Join(dir, "hist.svg")
+
+	out.Reset()
+	if code := Run(context.Background(), []string{"filter", baseTape, "--method", "GET", "--path-prefix", "/v1/users", "--out", filteredTape}, &out, &errBuf); code != ExitOK || !strings.Contains(out.String(), "kept=2/4") {
+		t.Fatalf("filter failed: code=%d out=%s err=%s", code, out.String(), errBuf.String())
+	}
+
+	out.Reset()
+	if code := Run(context.Background(), []string{"merge", "--out", mergedTape, "--sort", filteredTape, baseTape}, &out, &errBuf); code != ExitOK || !strings.Contains(out.String(), "exchanges=6") {
+		t.Fatalf("merge failed: code=%d out=%s err=%s", code, out.String(), errBuf.String())
+	}
+
+	out.Reset()
+	if code := Run(context.Background(), []string{"export-har", filteredTape, "--out", harOut}, &out, &errBuf); code != ExitOK || !strings.Contains(out.String(), "entries=2") {
+		t.Fatalf("export-har failed: code=%d out=%s err=%s", code, out.String(), errBuf.String())
+	}
+
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer target.Close()
+
+	out.Reset()
+	if code := Run(context.Background(), []string{"bench", filteredTape, "--target", target.URL, "--requests", "12", "--vus", "2", "--svg-out", svgOut, "--json"}, &out, &errBuf); code != ExitOK || !strings.Contains(out.String(), `"total_requests": 12`) {
+		t.Fatalf("bench failed: code=%d out=%s err=%s", code, out.String(), errBuf.String())
+	}
+	svgBytes, err := os.ReadFile(svgOut)
+	if err != nil || !strings.Contains(string(svgBytes), "<svg") {
+		t.Fatalf("expected SVG chart output at %s: err=%v", svgOut, err)
+	}
+}

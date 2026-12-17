@@ -25,9 +25,9 @@ const (
 
 // BuildInfo carries compile-time version metadata injected by ldflags or defaults.
 var (
-	Version = "1.1.0"
+	Version = "1.2.0"
 	Commit  = "dev"
-	Date    = "2026-12-16"
+	Date    = "2026-12-17"
 )
 
 // Run executes the refract CLI with args (excluding program name) and returns an
@@ -75,6 +75,14 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runPolicy(ctx, rest, stdout, stderr)
 	case "mcp":
 		return runMCP(ctx, rest, stdout, stderr)
+	case "filter":
+		return runFilter(ctx, rest, stdout, stderr)
+	case "merge":
+		return runMerge(ctx, rest, stdout, stderr)
+	case "export-har":
+		return runExportHAR(ctx, rest, stdout, stderr)
+	case "bench":
+		return runBench(ctx, rest, stdout, stderr)
 	case "version", "--version", "-v":
 		return runVersion(rest, stdout, stderr)
 	default:
@@ -106,7 +114,10 @@ Commands:
   codegen    Generate Go, TypeScript (Vitest), or cURL contract tests from a tape
   policy     Evaluate HTTP security header, cookie, CORS, and SLO policies
   mcp        Start the JSON-RPC 2.0 MCP stdio server for AI coding agents
-  demo       Run zero-setup v1/v2 showcase (record, redact, audit, infer, diff, chaos)
+  filter     Slice a .tape file by method, path prefix, status, or sequence range
+  merge      Combine multiple .tape files into a single Merkle-chained tape
+  export-har Export a .tape file to a standard HAR 1.2 JSON archive
+  bench      Run concurrent load tests from a tape with p99.9 & SVG charts
   version    Print version and build metadata
 
 Run "refract <command> --help" for command-specific flags.`)
