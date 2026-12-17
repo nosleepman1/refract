@@ -27,3 +27,6 @@ Add `refract` to your MCP client configuration:
 | `refract_infer` | `tape_path` | `format` (`yaml`\|`json`), `title` | Synthesize an OpenAPI 3.1.0 specification from captured traffic |
 | `refract_policy` | `tape_path` | `max_p95_ms`, `max_error_rate`, `require_hsts`, `require_csp` | Audit HTTP security headers (HSTS, CSP, nosniff, CORS, Set-Cookie) and SLO budgets |
 | `refract_codegen` | `tape_path`, `lang` (`go`\|`ts`\|`curl`) | `base_url` | Generate Go, TypeScript (Vitest), or POSIX cURL contract tests |
+| `refract_verify` | `tape_path`, `target_url` | `concurrency` | Replay a tape concurrently against a live target and return contract diffs |
+| `refract_bench` | `tape_path`, `target_url` | `requests`, `vus` | Run concurrent load tests and return `p50`/`p95`/`p99`/`p99.9` latency histograms |
+| `refract_export_har` | `tape_path`, `out_path` | — | Export a `.tape` file to a standard HAR 1.2 JSON archive |

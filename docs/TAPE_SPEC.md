@@ -37,7 +37,7 @@ Every non-empty line is a JSON object wrapped in an `Envelope`:
 | `timestamp` | RFC3339 string | UTC capture timestamp |
 | `duration_ms` | number | Round-trip upstream latency in milliseconds |
 | `request` | object | `method`, `path`, `raw_query`, `headers`, `body`, `body_encoding`, `body_bytes`, `body_sha256` |
-| `response` | object | `status`, `headers`, `body`, `body_encoding`, `body_bytes`, `body_sha256` |
+| `response` | object | `status`, `headers`, `body`, `body_encoding`, `body_bytes`, `body_sha256`, optional `stream_chunks` (`delta_ms`, `event`, `id`, `data`) |
 | `meta` | object | `redactions_applied`, `truncated`, optional `chaos` (`seed`, `step`, `action`) |
 | `prev_hash` | string | `entry_hash` of `seq - 1`, or `genesis_hash` for `seq == 1` |
 | `entry_hash` | string | 64-char lowercase hex SHA-256 chain link |

@@ -122,7 +122,36 @@ Evaluates HTTP security headers (`Strict-Transport-Security`, `Content-Security-
 - `--fail-on LEVEL` (`breaking`, `warning`, `none`, default `breaking`)
 
 ### `refract mcp`
-Runs the JSON-RPC 2.0 MCP server over `stdin`/`stdout` for AI coding agents. See [MCP.md](MCP.md).
+Runs the JSON-RPC 2.0 MCP server over `stdin`/`stdout` (9 tools). See [MCP.md](MCP.md).
+
+### `refract filter TAPE`
+Slices exchanges into a new cleanly re-chained `.tape` file.
+- `--out FILE` (default `filtered.tape`)
+- `--method LIST` (repeatable or comma-separated)
+- `--path-prefix PREFIX`
+- `--status-min N` / `--status-max N`
+- `--seq-min N` / `--seq-max N`
+
+### `refract merge TAPE1 [TAPE2 ...]`
+Combines multiple `.tape` files into one Merkle-chained tape.
+- `--out FILE` (default `merged.tape`)
+- `--sort` (chronologically sort by exchange timestamp)
+
+### `refract export-har TAPE`
+Exports a `.tape` to a standard HAR 1.2 JSON file.
+- `--out FILE` (default `export.har`)
+
+### `refract bench TAPE`
+Runs concurrent virtual-user load benchmarks replaying recorded traffic against `--target`.
+- `--target URL` **(required)**
+- `--requests N` (default `50`)
+- `--duration DUR` (fixed duration, e.g. `10s`)
+- `--vus N` (default `4`)
+- `--rps FLOAT` (optional global RPS cap)
+- `--timeout DUR` (default `10s`)
+- `--svg-out FILE` (write dark-mode SVG latency histogram)
+- `--header K:V` (repeatable)
+- `--json`
 
 ### `refract version`
 Prints version, commit, build date, Go version, and OS/architecture.

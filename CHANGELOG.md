@@ -2,6 +2,15 @@
 
 All notable changes to `refract` are documented in this file.
 
+## [1.2.0] - 2026-12-17
+
+### Added
+- **SSE / AI Streaming Time-Travel (`internal/sse`, `proxy`, `replay`)**: Captures `text/event-stream` chunks with inter-frame `delta_ms` delays, scrubs secrets inside JSON SSE frames, and replays chunk-by-chunk with deterministic mid-stream truncation chaos.
+- **Load Runner & Dark SVG Charts (`refract bench`)**: Virtual-user load benchmarks with optional RPS pacing, `p50`/`p90`/`p95`/`p99`/`p99.9` percentiles, per-endpoint stats, and `--svg-out` dark-mode SVG histograms.
+- **Tape Algebra & HAR 1.2 Export (`refract filter`, `refract merge`, `refract export-har`)**: Slice by method/path/status/sequence, merge chronologically into cleanly re-chained tapes, and round-trip HAR 1.2 archives.
+- **Web Inspector v2 (`refract inspect`)**: Added **Security Policy** tab, **Contract Codegen** tab (Go/TS/cURL), single-exchange **Copy cURL**, **Ed25519 Signature** status badge, SSE chunk drawer, and dark scrollbars.
+- **Expanded MCP Server (`refract mcp`)**: Added `refract_verify`, `refract_bench`, and `refract_export_har` (9 tools total).
+
 ## [1.1.0] - 2026-12-16
 
 ### Added

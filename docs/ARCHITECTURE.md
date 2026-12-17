@@ -43,10 +43,12 @@ flowchart LR
 | `internal/inspector` | `//go:embed` Web UI + JSON API (`/api/summary`, `/api/exchanges`, `/api/openapi`, `/api/diff`) | Read-only exploration + live Merkle chain verification |
 | `internal/config` | Strict JSON loader (`DisallowUnknownFields`) + bounds validator | Fails fast on unknown keys or invalid thresholds |
 | `internal/demo` | Ephemeral v1/v2 showcase runner | Zero setup, validates DLP + Merkle + OpenAPI + Diff + Chaos |
-| `internal/har` | HAR 1.2 archive importer | Host filtering + DLP redaction before Merkle append |
+| `internal/har` | HAR 1.2 archive importer & exporter | Host filtering, DLP redaction, full HAR roundtrip |
+| `internal/sse` | Server-Sent Events parser, scrubber & timed replayer | Per-frame `DeltaMs` capture & mid-stream chaos disconnect |
+| `internal/bench` | Concurrent VU load runner & SVG histogram emitter | `p50`/`p90`/`p95`/`p99`/`p99.9` percentiles & self-contained dark SVG |
 | `internal/codegen` | Contract test generator (`go`, `ts`, `curl`) | Syntax-valid Go tests, Vitest suites, POSIX cURL scripts |
 | `internal/policy` | HTTP security header & SLO evaluator | Emits standard `diff.Report` (SARIF/JUnit/Markdown ready) |
-| `internal/mcp` | Zero-dependency JSON-RPC 2.0 MCP stdio server | Exposes 6 tools (`refract_audit`..`refract_codegen`) over stdio |
+| `internal/mcp` | Zero-dependency JSON-RPC 2.0 MCP stdio server | Exposes 9 tools (`refract_audit`..`refract_export_har`) over stdio |
 | `internal/cli` | Zero-dep subcommand router & interspersed flag parser | Exit codes `0` (OK), `1` (Failure), `2` (Usage) |
 
 ## 3. Concurrency & Backpressure Model
