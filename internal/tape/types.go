@@ -89,6 +89,16 @@ type ResponseRecord struct {
 	BodyEncoding string              `json:"body_encoding,omitempty"`
 	BodyBytes    int                 `json:"body_bytes"`
 	BodySHA256   string              `json:"body_sha256"`
+	StreamChunks []StreamChunk       `json:"stream_chunks,omitempty"`
+}
+
+// StreamChunk represents one Server-Sent Events (SSE) frame captured with its
+// relative inter-chunk delay for timed streaming replay.
+type StreamChunk struct {
+	DeltaMs float64 `json:"delta_ms"`
+	Event   string  `json:"event,omitempty"`
+	ID      string  `json:"id,omitempty"`
+	Data    string  `json:"data"`
 }
 
 // ExchangeMeta stores non-wire provenance and redaction telemetry.
