@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/nosleepman1/refract/internal/redact"
+	"github.com/nosleepman1/refract/internal/sse"
 	"github.com/nosleepman1/refract/internal/tape"
 )
 
@@ -100,9 +101,10 @@ func (r *Recorder) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 
 	reqHeaders := tape.CloneHeaders(req.Header)
 	capWriter := &captureResponseWriter{
-		header: make(http.Header),
-		status: http.StatusOK,
-		maxCap: r.cfg.MaxBodyBytes,
+		header:    make(http.Header),
+		status:    http.StatusOK,
+		maxCap:    r.cfg.MaxBodyBytes,
+		lastWrite: start,
 	}
 
 	r.proxy.ServeHTTP(capWriter, req)
@@ -111,6 +113,24 @@ func (r *Recorder) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	respHeaders := tape.CloneHeaders(capWriter.header)
 	reqStr, reqEnc, reqSum := tape.EncodeBody(reqBody)
 	respBytes := capWriter.buf.Bytes()
+
+	var streamChunks []tape.StreamChunk
+	var sseRedactions int
+	if sse.IsEventStream(capWriter.header.Get("Content-Type")) && len(respBytes) > 0 {
+		parsed := sse.Parse(respBytes)
+		for i := range parsed {
+			if i < len(capWriter.chunkDeltas) {
+				parsed[i].DeltaMs = capWriter.chunkDeltas[i]
+			}
+		}
+		cleanChunks, n := sse.RedactChunks(parsed, r.cfg.Redactor)
+		streamChunks = cleanChunks
+		sseRedactions = n
+		if n > 0 {
+			respBytes = sse.FormatAll(cleanChunks)
+		}
+	}
+
 	respStr, respEnc, respSum := tape.EncodeBody(respBytes)
 
 	ex := tape.Exchange{
@@ -133,9 +153,11 @@ func (r *Recorder) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			BodyEncoding: respEnc,
 			BodyBytes:    len(respBytes),
 			BodySHA256:   respSum,
+			StreamChunks: streamChunks,
 		},
 		Meta: tape.ExchangeMeta{
-			Truncated: reqTrunc || capWriter.truncated,
+			RedactionsApplied: sseRedactions,
+			Truncated:         reqTrunc || capWriter.truncated,
 		},
 	}
 
@@ -145,7 +167,7 @@ func (r *Recorder) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		r.errors.Add(1)
 	} else {
 		r.bytesRecorded.Add(int64(len(reqBody) + len(respBytes)))
-		r.redactions.Add(int64(redCount))
+		r.redactions.Add(int64(sseRedactions + redCount))
 		if r.cfg.OnExchange != nil {
 			r.cfg.OnExchange(savedEx)
 		}
@@ -192,11 +214,15 @@ type captureResponseWriter struct {
 	buf         bytes.Buffer
 	maxCap      int64
 	truncated   bool
+	lastWrite   time.Time
+	chunkDeltas []float64
 }
 
 func (w *captureResponseWriter) Header() http.Header {
 	return w.header
 }
+
+func (w *captureResponseWriter) Flush() {}
 
 func (w *captureResponseWriter) WriteHeader(code int) {
 	if w.wroteHeader {
@@ -209,6 +235,12 @@ func (w *captureResponseWriter) WriteHeader(code int) {
 func (w *captureResponseWriter) Write(p []byte) (int, error) {
 	if !w.wroteHeader {
 		w.WriteHeader(http.StatusOK)
+	}
+	if sse.IsEventStream(w.header.Get("Content-Type")) && len(p) > 0 {
+		now := time.Now()
+		deltaMs := float64(now.Sub(w.lastWrite).Microseconds()) / 1000.0
+		w.lastWrite = now
+		w.chunkDeltas = append(w.chunkDeltas, deltaMs)
 	}
 	remaining := w.maxCap - int64(w.buf.Len())
 	if remaining > 0 {

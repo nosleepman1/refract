@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nosleepman1/refract/internal/chaos"
+	"github.com/nosleepman1/refract/internal/sse"
 	"github.com/nosleepman1/refract/internal/tape"
 )
 
@@ -128,13 +129,31 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("decode recorded response: %v", err), http.StatusInternalServerError)
 		return
 	}
-	if decision.TruncateRatio > 0 {
-		body = chaos.ApplyTruncation(body, decision.TruncateRatio)
-	}
-
 	status := ex.Response.Status
 	if status == 0 {
 		status = http.StatusOK
+	}
+
+	chunks := ex.Response.StreamChunks
+	if len(chunks) == 0 && sse.IsEventStream(tape.FirstHeader(ex.Response.Headers, "Content-Type")) && len(body) > 0 {
+		chunks = sse.Parse(body)
+	}
+	if len(chunks) > 0 {
+		w.Header().Set("X-Refract-Stream", "sse")
+		maxChunks := 0
+		if decision.TruncateRatio > 0 {
+			maxChunks = max(1, int(float64(len(chunks))*decision.TruncateRatio))
+		}
+		w.WriteHeader(status)
+		_, _ = sse.ReplayStream(r.Context(), w, chunks, sse.ReplayOptions{
+			RespectTiming: s.cfg.RespectRecordedLatency && !s.cfg.SkipSleep,
+			MaxChunks:     maxChunks,
+		})
+		return
+	}
+
+	if decision.TruncateRatio > 0 {
+		body = chaos.ApplyTruncation(body, decision.TruncateRatio)
 	}
 	w.WriteHeader(status)
 	_, _ = w.Write(body)

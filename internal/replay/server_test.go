@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/nosleepman1/refract/internal/chaos"
+	"github.com/nosleepman1/refract/internal/tape"
 )
 
 func TestReplayServerOfflineAndMismatchDiagnostics(t *testing.T) {
@@ -100,5 +101,60 @@ func TestReplayServerDeterministicSeededChaos(t *testing.T) {
 		if s1[i] != s2[i] {
 			t.Fatalf("chaos replay diverged at step %d: %v vs %v", i, s1, s2)
 		}
+	}
+}
+
+func TestReplayServerSSEChunkStreamingAndMidStreamChaos(t *testing.T) {
+	sseTape := &tape.Tape{
+		Header: tape.Header{Version: tape.FormatVersion},
+		Exchanges: []tape.Exchange{
+			{
+				Seq: 1,
+				Request: tape.RequestRecord{
+					Method: http.MethodPost,
+					Path:   "/v1/chat/completions",
+				},
+				Response: tape.ResponseRecord{
+					Status:  http.StatusOK,
+					Headers: map[string][]string{"Content-Type": {"text/event-stream"}},
+					StreamChunks: []tape.StreamChunk{
+						{DeltaMs: 1, Data: `{"delta":"Hello"}`},
+						{DeltaMs: 1, Data: `{"delta":" world"}`},
+						{DeltaMs: 1, Data: `[DONE]`},
+					},
+				},
+			},
+		},
+	}
+
+	srv, err := NewServer(ServerConfig{
+		Tape:      sseTape,
+		MatchOpts: MatchOptions{Mode: ModeStateless},
+		ChaosPolicy: chaos.Policy{
+			Enabled:       true,
+			Seed:          9,
+			TruncateRate:  1.0,
+			TruncateRatio: 0.67,
+		},
+		SkipSleep: true,
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+
+	resp, err := http.Post(ts.URL+"/v1/chat/completions", "application/json", strings.NewReader(`{}`))
+	if err != nil {
+		t.Fatalf("POST sse: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+
+	if resp.Header.Get("X-Refract-Stream") != "sse" {
+		t.Fatalf("expected X-Refract-Stream=sse, got %q", resp.Header.Get("X-Refract-Stream"))
+	}
+	if !strings.Contains(string(body), "Hello") || !strings.Contains(string(body), "world") || strings.Contains(string(body), "[DONE]") {
+		t.Fatalf("expected 2 of 3 SSE chunks due to mid-stream truncation chaos, got:\n%s", body)
 	}
 }
