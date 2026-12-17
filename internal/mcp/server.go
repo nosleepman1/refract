@@ -9,18 +9,22 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"sync"
 
+	"github.com/nosleepman1/refract/internal/bench"
 	"github.com/nosleepman1/refract/internal/codegen"
 	"github.com/nosleepman1/refract/internal/diff"
+	"github.com/nosleepman1/refract/internal/har"
 	"github.com/nosleepman1/refract/internal/policy"
 	"github.com/nosleepman1/refract/internal/schema"
 	"github.com/nosleepman1/refract/internal/tape"
+	"github.com/nosleepman1/refract/internal/verify"
 )
 
 const (
 	protocolVersion = "2024-11-05"
-	serverVersion   = "1.1.0"
+	serverVersion   = "1.2.0"
 )
 
 type rpcRequest struct {
@@ -286,6 +290,74 @@ func (s *Server) callTool(name string, args map[string]any) (string, bool) {
 		}
 		return string(code), false
 
+	case "refract_verify":
+		tapePath := strArg(args, "tape_path")
+		targetRaw := strArg(args, "target_url")
+		if tapePath == "" || targetRaw == "" {
+			return "tape_path and target_url are required", true
+		}
+		targetURL, err := url.Parse(targetRaw)
+		if err != nil || targetURL.Scheme == "" || targetURL.Host == "" {
+			return fmt.Sprintf("invalid target_url %q", targetRaw), true
+		}
+		tp, err := tape.ReadFile(tapePath)
+		if err != nil {
+			return err.Error(), true
+		}
+		conc := int(floatArg(args, "concurrency"))
+		runner, err := verify.NewRunner(verify.Options{Target: targetURL, Concurrency: conc})
+		if err != nil {
+			return err.Error(), true
+		}
+		rep, err := runner.Run(context.Background(), tp)
+		if err != nil {
+			return err.Error(), true
+		}
+		return prettyJSON(rep), false
+
+	case "refract_bench":
+		tapePath := strArg(args, "tape_path")
+		targetRaw := strArg(args, "target_url")
+		if tapePath == "" || targetRaw == "" {
+			return "tape_path and target_url are required", true
+		}
+		targetURL, err := url.Parse(targetRaw)
+		if err != nil || targetURL.Scheme == "" || targetURL.Host == "" {
+			return fmt.Sprintf("invalid target_url %q", targetRaw), true
+		}
+		tp, err := tape.ReadFile(tapePath)
+		if err != nil {
+			return err.Error(), true
+		}
+		runner, err := bench.NewRunner(bench.Options{
+			Target:        targetURL,
+			TotalRequests: int(floatArg(args, "requests")),
+			VUs:           int(floatArg(args, "vus")),
+		})
+		if err != nil {
+			return err.Error(), true
+		}
+		res, err := runner.Run(context.Background(), tp)
+		if err != nil {
+			return err.Error(), true
+		}
+		return prettyJSON(res), false
+
+	case "refract_export_har":
+		tapePath := strArg(args, "tape_path")
+		outPath := strArg(args, "out_path")
+		if tapePath == "" || outPath == "" {
+			return "tape_path and out_path are required", true
+		}
+		tp, err := tape.ReadFile(tapePath)
+		if err != nil {
+			return err.Error(), true
+		}
+		if err := har.ExportFile(tp, outPath); err != nil {
+			return err.Error(), true
+		}
+		return prettyJSON(map[string]any{"exported": outPath, "entries": len(tp.Exchanges)}), false
+
 	default:
 		return fmt.Sprintf("unknown tool %q", name), true
 	}
@@ -382,6 +454,45 @@ func toolDefinitions() []ToolDefinition {
 					"tape_path": map[string]any{"type": "string"},
 					"lang":      map[string]any{"type": "string", "enum": []string{"go", "ts", "curl"}},
 					"base_url":  map[string]any{"type": "string"},
+				},
+			},
+		},
+		{
+			Name:        "refract_verify",
+			Description: "Replay a baseline .tape concurrently against a live target URL and return contract diff findings",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"tape_path", "target_url"},
+				"properties": map[string]any{
+					"tape_path":   map[string]any{"type": "string"},
+					"target_url":  map[string]any{"type": "string"},
+					"concurrency": map[string]any{"type": "integer"},
+				},
+			},
+		},
+		{
+			Name:        "refract_bench",
+			Description: "Run a concurrent load benchmark replaying a .tape against target_url and return p50/p95/p99/p99.9 histograms",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"tape_path", "target_url"},
+				"properties": map[string]any{
+					"tape_path":  map[string]any{"type": "string"},
+					"target_url": map[string]any{"type": "string"},
+					"requests":   map[string]any{"type": "integer"},
+					"vus":        map[string]any{"type": "integer"},
+				},
+			},
+		},
+		{
+			Name:        "refract_export_har",
+			Description: "Export a .tape file to a standard HAR 1.2 JSON archive",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"tape_path", "out_path"},
+				"properties": map[string]any{
+					"tape_path": map[string]any{"type": "string"},
+					"out_path":  map[string]any{"type": "string"},
 				},
 			},
 		},

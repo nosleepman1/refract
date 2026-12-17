@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -137,6 +139,43 @@ func TestMCPServerStdioProtocolAndTools(t *testing.T) {
 	}
 	if _, missingArgErr := extractToolText(t, lines[13]); !missingArgErr {
 		t.Errorf("expected isError=true for missing tape_path")
+	}
+
+	// Test v1.2 tools: refract_verify, refract_bench, refract_export_har.
+	liveSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":42,"currency":"USD"}`))
+	}))
+	defer liveSrv.Close()
+
+	harOut := filepath.Join(dir, "mcp_export.har")
+	v12Reqs := []string{
+		mustMarshalCall(14, "refract_verify", map[string]any{"tape_path": baseTape, "target_url": liveSrv.URL, "concurrency": 2}),
+		mustMarshalCall(15, "refract_bench", map[string]any{"tape_path": baseTape, "target_url": liveSrv.URL, "requests": 10, "vus": 2}),
+		mustMarshalCall(16, "refract_export_har", map[string]any{"tape_path": baseTape, "out_path": harOut}),
+	}
+	var out2 bytes.Buffer
+	if err := NewServer(strings.NewReader(strings.Join(v12Reqs, "\n")+"\n"), &out2).Serve(context.Background()); err != nil {
+		t.Fatalf("v1.2 MCP Serve failed: %v", err)
+	}
+	lines2 := strings.Split(strings.TrimSpace(out2.String()), "\n")
+	if len(lines2) != 3 {
+		t.Fatalf("expected 3 responses, got %d", len(lines2))
+	}
+	verText, verErr := extractToolText(t, lines2[0])
+	if verErr || !strings.Contains(verText, `"passed": true`) {
+		t.Errorf("refract_verify failed: err=%v text=%s", verErr, verText)
+	}
+	benchText, benchErr := extractToolText(t, lines2[1])
+	if benchErr || !strings.Contains(benchText, `"total_requests": 10`) {
+		t.Errorf("refract_bench failed: err=%v text=%s", benchErr, benchText)
+	}
+	harText, harErr := extractToolText(t, lines2[2])
+	if harErr || !strings.Contains(harText, `"entries": 1`) {
+		t.Errorf("refract_export_har failed: err=%v text=%s", harErr, harText)
+	}
+	if _, err := os.Stat(harOut); err != nil {
+		t.Errorf("expected HAR export file at %s: %v", harOut, err)
 	}
 }
 
