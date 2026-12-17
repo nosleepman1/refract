@@ -278,6 +278,27 @@ tbody tr.selected { background: var(--accent-dim); }
   padding: 12px 14px;
 }
 
+.toggle-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) var(--bg-surface);
+}
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-track { background: var(--bg-surface); }
+*::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+}
+*::-webkit-scrollbar-thumb:hover { background: rgba(56, 189, 248, 0.45); }
+
 @media (max-width: 960px) {
   .kpis { grid-template-columns: repeat(2, 1fr); }
   .split-view { grid-template-columns: 1fr; }

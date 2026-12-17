@@ -1,5 +1,5 @@
 (function () {
-  const state = { openapiText: "" };
+  const state = { openapiText: "", codegenText: "", currentCurl: "" };
 
   function qs(sel) { return document.querySelector(sel); }
   function qsa(sel) { return Array.from(document.querySelectorAll(sel)); }
@@ -22,7 +22,20 @@
     qs("#kpi-latency").textContent = `${data.audit.latency_summary.p50_ms.toFixed(1)} / ${data.audit.latency_summary.p95_ms.toFixed(1)} ms`;
     qs("#kpi-redactions").textContent = data.total_redactions;
     renderAuditBadge(data.audit);
+    renderSignatureBadge(data);
     qs("#audit-view").textContent = JSON.stringify(data.audit, null, 2);
+  }
+
+  function renderSignatureBadge(data) {
+    const sig = qs("#sig-badge");
+    sig.classList.remove("ok", "warn");
+    if (data.signed && data.signature) {
+      sig.classList.add("ok");
+      sig.textContent = `Ed25519: ${data.signature.key_id}`;
+    } else {
+      sig.classList.add("warn");
+      sig.textContent = "Ed25519: Unsigned";
+    }
   }
 
   function renderAuditBadge(audit) {
@@ -71,22 +84,44 @@
   }
 
   async function loadExchangeDetail(seq) {
-    const res = await fetch(`/api/exchanges/${seq}`);
-    const ex = await res.json();
+    const [exRes, curlRes] = await Promise.all([
+      fetch(`/api/exchanges/${seq}`),
+      fetch(`/api/exchanges/${seq}/curl`),
+    ]);
+    const ex = await exRes.json();
+    const curlData = await curlRes.json();
+    state.currentCurl = curlData.curl || "";
+
+    const chunks = ex.response.stream_chunks || [];
+    const sseHTML = chunks.length > 0
+      ? `<h4>SSE Stream Chunks (${chunks.length})</h4><pre class="code-box">${escapeHTML(chunks.map((c, idx) => `#${idx + 1} (+${c.delta_ms.toFixed(2)}ms) ${c.event ? "[" + c.event + "] " : ""}${c.data}`).join("\n"))}</pre>`
+      : "";
+
     const drawer = qs("#detail-drawer");
     drawer.innerHTML = `
       <div class="panel-header">
         <h2>#${ex.seq} ${escapeHTML(ex.request.method)} ${escapeHTML(ex.request.path)}</h2>
-        <span class="mono">${escapeHTML(ex.id)}</span>
+        <button class="btn-secondary" id="btn-copy-curl" type="button">Copy cURL</button>
       </div>
       <div class="mono" style="margin-bottom:8px;color:var(--text-muted)">
-        prev=${escapeHTML((ex.prev_hash || "").slice(0, 16))} | entry=${escapeHTML((ex.entry_hash || "").slice(0, 16))}
+        ${escapeHTML(ex.id)} | prev=${escapeHTML((ex.prev_hash || "").slice(0, 14))} | entry=${escapeHTML((ex.entry_hash || "").slice(0, 14))}
       </div>
       <h4>Request Body</h4>
       <pre class="code-box">${escapeHTML(prettyMaybeJSON(ex.request.body || "(empty)"))}</pre>
       <h4>Response (${ex.response.status})</h4>
       <pre class="code-box">${escapeHTML(prettyMaybeJSON(ex.response.body || "(empty)"))}</pre>
+      ${sseHTML}
     `;
+    const copyBtn = qs("#btn-copy-curl");
+    if (copyBtn) {
+      copyBtn.addEventListener("click", () => {
+        if (navigator.clipboard && state.currentCurl) {
+          navigator.clipboard.writeText(state.currentCurl);
+          copyBtn.textContent = "Copied!";
+          setTimeout(() => { copyBtn.textContent = "Copy cURL"; }, 1200);
+        }
+      });
+    }
   }
 
   async function loadOpenAPI() {
@@ -106,7 +141,25 @@
       container.innerHTML = `<div class="drawer-empty">Launch with <code>refract inspect baseline.tape --diff candidate.tape</code> to view semantic contract diffs.</div>`;
       return;
     }
-    const rep = data.report;
+    renderFindingsList(pill, container, data.report, "No divergences detected.");
+  }
+
+  async function loadPolicy() {
+    const reqHSTS = qs("#policy-require-hsts").checked;
+    const res = await fetch(`/api/policy?require_hsts=${reqHSTS}`);
+    const rep = await res.json();
+    renderFindingsList(qs("#policy-summary-pill"), qs("#policy-content"), rep, "All security and SLO policy checks passed.");
+  }
+
+  async function loadCodegen() {
+    const lang = qs("#codegen-lang").value;
+    const res = await fetch(`/api/codegen?lang=${encodeURIComponent(lang)}`);
+    const data = await res.json();
+    state.codegenText = data.code || "";
+    qs("#codegen-view").textContent = state.codegenText;
+  }
+
+  function renderFindingsList(pill, container, rep, emptyText) {
     pill.className = "pill " + (rep.summary.passed ? "ok" : "bad");
     pill.textContent = rep.summary.passed
       ? `PASS (${rep.summary.warnings} warn, ${rep.summary.info} info)`
@@ -121,7 +174,7 @@
           <div style="margin-top:6px;color:var(--text-muted)">${escapeHTML(f.message)}</div>
         </div>
       `;
-    }).join("") || `<div class="drawer-empty">No divergences detected.</div>`;
+    }).join("") || `<div class="drawer-empty">${escapeHTML(emptyText)}</div>`;
   }
 
   qs("#btn-verify-chain").addEventListener("click", async () => {
@@ -137,6 +190,14 @@
     }
   });
 
+  qs("#btn-copy-codegen").addEventListener("click", () => {
+    if (navigator.clipboard && state.codegenText) {
+      navigator.clipboard.writeText(state.codegenText);
+    }
+  });
+
+  qs("#policy-require-hsts").addEventListener("change", loadPolicy);
+  qs("#codegen-lang").addEventListener("change", loadCodegen);
   qs("#filter-query").addEventListener("input", loadExchanges);
   qs("#filter-method").addEventListener("change", loadExchanges);
   qs("#filter-status").addEventListener("change", loadExchanges);
@@ -155,4 +216,6 @@
   loadExchanges();
   loadOpenAPI();
   loadDiff();
+  loadPolicy();
+  loadCodegen();
 })();

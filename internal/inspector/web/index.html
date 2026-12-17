@@ -21,6 +21,7 @@
         </div>
       </div>
       <div class="header-actions">
+        <span class="pill" id="sig-badge">Ed25519: Unsigned</span>
         <span class="pill" id="merkle-badge">Merkle: Checking</span>
         <button class="btn-primary" id="btn-verify-chain" type="button">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -55,6 +56,8 @@
       <button class="tab active" data-tab="traffic" role="tab">Traffic Waterfall</button>
       <button class="tab" data-tab="openapi" role="tab">Schema (OpenAPI 3.1)</button>
       <button class="tab" data-tab="diff" role="tab">Semantic Diff</button>
+      <button class="tab" data-tab="policy" role="tab">Security Policy</button>
+      <button class="tab" data-tab="codegen" role="tab">Contract Codegen</button>
       <button class="tab" data-tab="audit" role="tab">Merkle Audit</button>
     </nav>
 
@@ -113,6 +116,32 @@
           <span class="pill" id="diff-summary-pill">No candidate tape loaded</span>
         </div>
         <div id="diff-content" class="diff-list"></div>
+      </section>
+
+      <section class="panel" id="panel-policy">
+        <div class="panel-header">
+          <h2>HTTP Security &amp; SLO Policy Audit</h2>
+          <div class="header-actions">
+            <label class="toggle-inline"><input type="checkbox" id="policy-require-hsts"> Require HSTS</label>
+            <span class="pill" id="policy-summary-pill">Checking...</span>
+          </div>
+        </div>
+        <div id="policy-content" class="diff-list"></div>
+      </section>
+
+      <section class="panel" id="panel-codegen">
+        <div class="panel-header">
+          <h2>Contract Test Generator</h2>
+          <div class="header-actions">
+            <select id="codegen-lang" aria-label="Target test language">
+              <option value="go">Go (testing)</option>
+              <option value="ts">TypeScript (Vitest)</option>
+              <option value="curl">cURL (Bash)</option>
+            </select>
+            <button class="btn-secondary" id="btn-copy-codegen" type="button">Copy Code</button>
+          </div>
+        </div>
+        <pre class="code-box" id="codegen-view">Generating contract tests...</pre>
       </section>
 
       <section class="panel" id="panel-audit">

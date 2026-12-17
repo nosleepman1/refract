@@ -12,7 +12,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nosleepman1/refract/internal/codegen"
 	"github.com/nosleepman1/refract/internal/diff"
+	"github.com/nosleepman1/refract/internal/policy"
 	"github.com/nosleepman1/refract/internal/schema"
 	"github.com/nosleepman1/refract/internal/tape"
 )
@@ -70,8 +72,11 @@ func (s *Server) registerRoutes() error {
 	s.mux.HandleFunc("GET /api/summary", s.handleSummary)
 	s.mux.HandleFunc("GET /api/exchanges", s.handleExchanges)
 	s.mux.HandleFunc("GET /api/exchanges/{seq}", s.handleExchangeDetail)
+	s.mux.HandleFunc("GET /api/exchanges/{seq}/curl", s.handleExchangeCurl)
 	s.mux.HandleFunc("GET /api/openapi", s.handleOpenAPI)
 	s.mux.HandleFunc("GET /api/diff", s.handleDiff)
+	s.mux.HandleFunc("GET /api/policy", s.handlePolicy)
+	s.mux.HandleFunc("GET /api/codegen", s.handleCodegen)
 	s.mux.HandleFunc("POST /api/verify-chain", s.handleVerifyChain)
 	return nil
 }
@@ -84,13 +89,20 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleSummary(w http.ResponseWriter, r *http.Request) {
 	audit := tape.Verify(s.primary)
 	totalRedactions := 0
+	sseCount := 0
 	for _, ex := range s.primary.Exchanges {
 		totalRedactions += ex.Meta.RedactionsApplied
+		if len(ex.Response.StreamChunks) > 0 {
+			sseCount++
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"header":           s.primary.Header,
 		"audit":            audit,
 		"total_redactions": totalRedactions,
+		"signed":           s.primary.Signature != nil,
+		"signature":        s.primary.Signature,
+		"sse_count":        sseCount,
 	})
 }
 
@@ -158,6 +170,85 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleVerifyChain(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, tape.Verify(s.primary))
+}
+
+func (s *Server) handlePolicy(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	var maxP95 float64
+	if raw := strings.TrimSpace(q.Get("max_p95_ms")); raw != "" {
+		if v, err := strconv.ParseFloat(raw, 64); err == nil {
+			maxP95 = v
+		}
+	}
+	rep, err := policy.Evaluate(s.primary, policy.Options{
+		MaxP95Ms:    maxP95,
+		RequireHSTS: q.Get("require_hsts") == "true",
+		RequireCSP:  q.Get("require_csp") == "true",
+	})
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+func (s *Server) handleCodegen(w http.ResponseWriter, r *http.Request) {
+	lang := strings.TrimSpace(r.URL.Query().Get("lang"))
+	if lang == "" {
+		lang = codegen.TargetGo
+	}
+	code, err := codegen.Generate(s.primary, codegen.Options{Target: lang})
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"lang": lang,
+		"code": string(code),
+	})
+}
+
+func (s *Server) handleExchangeCurl(w http.ResponseWriter, r *http.Request) {
+	seq, err := strconv.Atoi(r.PathValue("seq"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid sequence number"})
+		return
+	}
+	for _, ex := range s.primary.Exchanges {
+		if ex.Seq == seq {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"seq":  seq,
+				"curl": buildSingleExchangeCurl(s.primary.Header.Upstream, ex),
+			})
+			return
+		}
+	}
+	writeJSON(w, http.StatusNotFound, map[string]string{"error": "exchange not found"})
+}
+
+func buildSingleExchangeCurl(upstream string, ex tape.Exchange) string {
+	base := strings.TrimRight(upstream, "/")
+	if base == "" {
+		base = "http://localhost:8080"
+	}
+	fullURL := base + ex.Request.Path
+	if ex.Request.RawQuery != "" {
+		fullURL += "?" + ex.Request.RawQuery
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "curl -i -X %s", ex.Request.Method)
+	if ct := tape.FirstHeader(ex.Request.Headers, "Content-Type"); ct != "" {
+		fmt.Fprintf(&b, " -H %s", shellSingleQuote("Content-Type: "+ct))
+	}
+	if body, err := tape.DecodeBody(ex.Request.Body, ex.Request.BodyEncoding); err == nil && len(body) > 0 {
+		fmt.Fprintf(&b, " --data %s", shellSingleQuote(string(body)))
+	}
+	fmt.Fprintf(&b, " %s", shellSingleQuote(fullURL))
+	return b.String()
+}
+
+func shellSingleQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'"
 }
 
 func matchesStatusClass(status int, class string) bool {

@@ -124,4 +124,35 @@ func TestInspectorRoutesAndDiff(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"available":false`) {
 		t.Fatalf("expected available:false when candidate is nil, got %s", rec.Body.String())
 	}
+
+	// Policy, Codegen, and cURL endpoints (v1.2).
+	polResp, err := http.Get(ts.URL + "/api/policy?require_hsts=true")
+	if err != nil || polResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/policy failed: %v", err)
+	}
+	_ = polResp.Body.Close()
+
+	for _, lang := range []string{"go", "ts", "curl"} {
+		cgResp, err := http.Get(ts.URL + "/api/codegen?lang=" + lang)
+		if err != nil || cgResp.StatusCode != http.StatusOK {
+			t.Fatalf("GET /api/codegen?lang=%s failed: %v", lang, err)
+		}
+		_ = cgResp.Body.Close()
+	}
+	badCg, _ := http.Get(ts.URL + "/api/codegen?lang=rust")
+	if badCg.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid codegen lang, got %d", badCg.StatusCode)
+	}
+	_ = badCg.Body.Close()
+
+	curlResp, err := http.Get(ts.URL + "/api/exchanges/1/curl")
+	if err != nil || curlResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/exchanges/1/curl failed: %v", err)
+	}
+	var curlData map[string]any
+	_ = json.NewDecoder(curlResp.Body).Decode(&curlData)
+	_ = curlResp.Body.Close()
+	if !strings.Contains(curlData["curl"].(string), "curl -i -X GET") {
+		t.Fatalf("unexpected cURL output: %+v", curlData)
+	}
 }
