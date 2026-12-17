@@ -2,6 +2,7 @@ package inspector
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +11,15 @@ import (
 	"github.com/nosleepman1/refract/internal/diff"
 	"github.com/nosleepman1/refract/internal/tape"
 )
+
+func readBodyText(t *testing.T, r io.Reader) string {
+	t.Helper()
+	data, err := io.ReadAll(io.LimitReader(r, 512*1024))
+	if err != nil {
+		t.Fatalf("readBodyText: %v", err)
+	}
+	return string(data)
+}
 
 func buildInspectorTape(t *testing.T, respBody string) *tape.Tape {
 	t.Helper()
@@ -49,18 +59,41 @@ func TestInspectorRoutesAndDiff(t *testing.T) {
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 
-	// Root HTML & static assets.
+	// Root HTML & static assets (Taaruu DevTools UI).
 	htmlResp, err := http.Get(ts.URL + "/")
 	if err != nil || htmlResp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /: status=%v err=%v", htmlResp.StatusCode, err)
 	}
+	htmlBody := readBodyText(t, htmlResp.Body)
 	_ = htmlResp.Body.Close()
+	for _, needle := range []string{"cmdk-dialog", "toast-region", "policy-require-csp", "btn-verify-chain"} {
+		if !strings.Contains(htmlBody, needle) {
+			t.Fatalf("GET / missing expected Taaruu UI element %q", needle)
+		}
+	}
 
 	cssResp, err := http.Get(ts.URL + "/assets/style.css")
 	if err != nil || cssResp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /assets/style.css failed: %v", err)
 	}
+	cssBody := readBodyText(t, cssResp.Body)
 	_ = cssResp.Body.Close()
+	if !strings.Contains(cssBody, "prefers-reduced-motion") || !strings.Contains(cssBody, "tabular-nums") {
+		t.Fatalf("style.css missing reduced-motion or tabular-nums discipline")
+	}
+	if strings.Contains(cssBody, "transition: all") || strings.Contains(cssBody, "transition:all") {
+		t.Fatalf("style.css must not use transition: all")
+	}
+
+	jsResp, err := http.Get(ts.URL + "/assets/app.js")
+	if err != nil || jsResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /assets/app.js failed: %v", err)
+	}
+	jsBody := readBodyText(t, jsResp.Body)
+	_ = jsResp.Body.Close()
+	if !strings.Contains(jsBody, "refract-ui-theme") || !strings.Contains(jsBody, "showToast") {
+		t.Fatalf("app.js missing theme persistence or showToast")
+	}
 
 	// Summary & Merkle verify.
 	sumResp, _ := http.Get(ts.URL + "/api/summary")
@@ -126,7 +159,7 @@ func TestInspectorRoutesAndDiff(t *testing.T) {
 	}
 
 	// Policy, Codegen, and cURL endpoints (v1.2).
-	polResp, err := http.Get(ts.URL + "/api/policy?require_hsts=true")
+	polResp, err := http.Get(ts.URL + "/api/policy?require_hsts=true&require_csp=true")
 	if err != nil || polResp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /api/policy failed: %v", err)
 	}
